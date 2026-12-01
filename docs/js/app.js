@@ -460,8 +460,8 @@ function renderVerdict(p, notOnDate, date, hasWx) {
   $("pct").textContent = pct(p);
   const fill = $("meter-fill");
   fill.style.background = color;
-  fill.style.width = "0";
-  requestAnimationFrame(() => requestAnimationFrame(() => (fill.style.width = `${p * 100}%`)));
+  fill.style.transform = "scaleX(0)";
+  requestAnimationFrame(() => requestAnimationFrame(() => (fill.style.transform = `scaleX(${p})`)));
   $("meter-avg").style.left = `${avg * 100}%`;
   $("avg-label").textContent = `US average ${pct(avg)}`;
   const rel = p / avg;

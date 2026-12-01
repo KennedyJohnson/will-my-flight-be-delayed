@@ -54,7 +54,7 @@ a { color: var(--accent); }
 .big-pct { font-size: clamp(44px, 9vw, 64px); font-weight: 700; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; margin-top: 16px; }
 .verdict { font-size: 19px; border-left: 4px solid; padding: 4px 0 4px 14px; margin: 16px 0 8px; }
 .meter { position: relative; height: 10px; border-radius: 5px; background: var(--grid); margin: 18px 0 6px; }
-.meter i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; transition: width .8s ease; }
+.meter i { position: absolute; inset: 0; border-radius: 5px; transform: scaleX(0); transform-origin: left; transition: transform .8s cubic-bezier(.2, 0, 0, 1); }
 .meter .avg { position: absolute; top: -5px; bottom: -5px; border-left: 2px solid var(--ink2); }
 .meter-scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
 
