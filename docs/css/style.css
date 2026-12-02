@@ -119,6 +119,21 @@ footer { margin-top: 64px; border-top: 1px solid var(--border); padding-top: 16p
 
 .route-check[hidden], .hint[hidden] { display: none; }
 
+.alerts[hidden], .alerts-more[hidden] { display: none; }
+.alerts-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.alerts-list { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.alerts-list li { display: grid; grid-template-columns: 9.5em 1fr; gap: 4px 14px; align-items: baseline; padding: 8px 10px; background: var(--bg); border-left: 3px solid var(--mid); font-size: 14px; color: var(--ink2); }
+.alerts-list li.sev-0, .alerts-list li.sev-1 { border-left-color: var(--bad); }
+.alerts-list li.mine { outline: 1px solid var(--accent); }
+.alerts-list li.clear { display: block; border-left-color: var(--good); }
+.alerts-list .kind { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.alerts-list li.sev-0 .kind, .alerts-list li.sev-1 .kind { color: var(--bad); }
+.alerts-list b { color: var(--ink); }
+.alerts-list .yours { font-family: var(--mono); font-size: 11px; color: var(--accent); margin-left: 6px; text-transform: uppercase; }
+.alerts-more { margin-top: 10px; font-size: 12px; }
+.alerts-note { margin: 10px 0 0; }
+@media (max-width: 520px) { .alerts-list li { grid-template-columns: 1fr; } }
+
 /* Field Documents theme: airport departures board (split-flap). */
 :root {
   --bg: #0c0c0b; --card: #151513; --border: #2b2a24; --grid: #22211c;

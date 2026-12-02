@@ -642,18 +642,88 @@ function renderMap(leg) {
   anim = requestAnimationFrame(step);
 }
 
-// ---------- FAA airport delays (relayed by the Vercel function; the FAA feed has no CORS headers) ----------
+// ---------- FAA alerts (relayed by the flight-position Vercel function; the FAA feed has no CORS headers) ----------
+// One nationwide fetch feeds both the alerts board under the search and the per-flight box above the verdict.
+const FAA_SEV = { closed: 0, "ground stop": 1, "ground delay program": 2, "airspace flow program": 3 }; // airport delays: 4
+const FAA_LABEL = { closed: "Airport closed", "ground stop": "Ground stop", "ground delay program": "Ground delay",
+  "airspace flow program": "En-route hold", "arrival delay": "Arrival delays", "departure delay": "Departure delays" };
+const FAA_SHOW = 6;
+let faaCache = null, faaTimer = null, faaMine = [], faaExpanded = false;
+
+function faaBase() {
+  return (typeof POS_URL !== "undefined" ? POS_URL : "").replace(/\/api\/position.*$/, "");
+}
+
+async function fetchFaa(maxAgeMs = 60000) {
+  if (faaCache && Date.now() - faaCache.at < maxAgeMs) return faaCache.data;
+  const base = faaBase();
+  if (!base) return null;
+  const j = await (await fetch(`${base}/api/faa?all=1`, { signal: AbortSignal.timeout(8000) })).json();
+  if (j.unavailable) return null;
+  j.delays = (j.delays ?? []).sort((a, b) => (FAA_SEV[a.kind] ?? 4) - (FAA_SEV[b.kind] ?? 4));
+  faaCache = { at: Date.now(), data: j };
+  return j;
+}
+
+function faaWhere(d) {
+  if (!d.airport) return `${esc(d.area)} airspace`;
+  const a = airports[d.airport];
+  return a?.city ? `${esc(a.city)} (${esc(d.airport)})` : esc(d.airport);
+}
+
+function faaUpdated(s) {
+  const t = Date.parse((s ?? "").replace(/ GMT$/, "Z").replace(/^\w+ (\w+) (\d+) ([\d:]+) (\d+)Z$/, "$1 $2 $4 $3 GMT"));
+  return Number.isFinite(t) ? `Updated ${new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "";
+}
+
+function renderAlerts(j) {
+  const box = $("alerts");
+  if (!j) { box.hidden = true; return; }
+  const list = j.delays;
+  const mine = (d) => d.airport && faaMine.includes(d.airport);
+  // Your flight's airports first, then by severity (already sorted).
+  const ordered = [...list.filter(mine), ...list.filter((d) => !mine(d))];
+  const shown = faaExpanded ? ordered : ordered.slice(0, FAA_SHOW);
+  $("alerts-list").innerHTML = list.length
+    ? shown.map((d) => {
+        const trend = d.trend === "increasing" ? ", and getting longer" : d.trend === "decreasing" ? ", but easing" : "";
+        return `<li class="sev-${FAA_SEV[d.kind] ?? 4}${mine(d) ? " mine" : ""}"><span class="kind">${esc(FAA_LABEL[d.kind] ?? d.kind)}</span>` +
+          `<span><b>${faaWhere(d)}</b>${mine(d) ? `<span class="yours">your flight</span>` : ""}: ${esc(d.text)}${trend}${d.reason ? ` (${esc(d.reason)})` : ""}.</span></li>`;
+      }).join("")
+    : `<li class="clear">No ground stops, ground delay programs or major airport delays reported by the FAA right now.</li>`;
+  const more = $("alerts-more");
+  more.hidden = ordered.length <= FAA_SHOW;
+  more.textContent = faaExpanded ? "Show fewer" : `Show all ${ordered.length}`;
+  more.onclick = () => { faaExpanded = !faaExpanded; renderAlerts(j); };
+  $("alerts-updated").textContent = faaUpdated(j.updated);
+  box.hidden = false;
+}
+
+async function refreshAlerts() {
+  try { renderAlerts(await fetchFaa(0)); } catch { renderAlerts(faaCache?.data ?? null); }
+}
+
+function startAlerts() {
+  refreshAlerts();
+  const tick = () => { if (document.visibilityState === "visible") refreshAlerts(); };
+  faaTimer = setInterval(tick, 120000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && (!faaCache || Date.now() - faaCache.at > 120000)) refreshAlerts();
+  });
+}
+
 async function showFaa(leg, date) {
   const box = $("faa"); box.hidden = true;
+  faaMine = [leg.o, leg.d];
+  if (faaCache) renderAlerts(faaCache.data); // re-sort the board so this flight's airports come first
   const today = isoDate(new Date());
   if (date < addDays(today, -1) || date > addDays(today, 1)) return; // the FAA feed is "right now" only
   try {
-    const base = (typeof POS_URL !== "undefined" ? POS_URL : "").replace(/\/api\/position.*$/, "");
-    if (!base) return;
-    const j = await (await fetch(`${base}/api/faa?airports=${leg.o},${leg.d}`, { signal: AbortSignal.timeout(8000) })).json();
-    if (!j.delays?.length) return;
+    const j = await fetchFaa();
+    const hits = (j?.delays ?? []).filter((d) => d.airport === leg.o || d.airport === leg.d);
+    if (!hits.length) return;
     const name = (c) => airports[c]?.city ?? c;
-    const lines = j.delays.map((d) => {
+    const lines = hits.map((d) => {
       const where = `${esc(name(d.airport))} (${esc(d.airport)})`;
       const trend = d.trend === "increasing" ? ", and getting longer" : d.trend === "decreasing" ? ", but easing" : "";
       return `<b>${where}:</b> ${esc(d.text)}${trend}${d.reason ? ` (${esc(d.reason)})` : ""}.`;
@@ -901,4 +971,4 @@ function renderAbout() {
   }
 }
 
-init();
+init().finally(startAlerts); // after airports.json loads, so alerts show city names
