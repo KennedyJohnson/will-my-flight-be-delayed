@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Chivo+Mono:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" crossorigin="anonymous" referrerpolicy="no-referrer">
-<link rel="stylesheet" href="css/style.css?v=11">
+<link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body>
 <main>
@@ -36,6 +36,13 @@
   <div class="examples" id="examples"></div>
   <div class="matches" id="matches" hidden></div>
   <p class="error" id="error" hidden></p>
+
+  <section class="card alerts" id="alerts" hidden aria-live="polite">
+    <div class="alerts-head"><h3>FAA travel alerts right now</h3><span class="small muted" id="alerts-updated"></span></div>
+    <ul class="alerts-list" id="alerts-list"></ul>
+    <button type="button" class="btn alerts-more" id="alerts-more" hidden></button>
+    <p class="small muted alerts-note">Ground stops, ground delay programs, closures and delays from the FAA's <a href="https://nasstatus.faa.gov/">National Airspace System status</a>, refreshed every two minutes. These aren't in the model's estimate, so add them on top.</p>
+  </section>
 
   <div id="result" hidden>
     <div class="route-check" id="route-check" hidden>
