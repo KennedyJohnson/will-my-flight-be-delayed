@@ -2,6 +2,10 @@
 
 **Live site:** https://kennedyjohnson.github.io/will-my-flight-be-delayed/
 
+A quick look at the live site. Click it for the full-quality video.
+
+[![Checking a flight number and seeing the chance it arrives late, its live position and what drives the estimate](media/demo.gif)](media/demo.mp4)
+
 Enter a US domestic flight number and date to get the chance it arrives 15+ minutes late (or is cancelled/diverted), with a route map, flight details, live weather and a breakdown of what's driving the estimate.
 
 ## Model
