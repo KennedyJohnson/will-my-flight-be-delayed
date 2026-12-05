@@ -10,6 +10,7 @@ const PARTNERS = {
   AA: ["MQ", "OH", "YX", "PT", "ZW"], DL: ["9E", "OO", "YX"], UA: ["OO", "YX", "ZW", "G7", "C5"],
   AS: ["QX", "OO"], HA: [], WN: [], B6: [], NK: [], F9: [], G4: [],
 };
+const withPartners = (c) => [c, ...(PARTNERS[c] ?? [])];
 const NAME_TO_CODE = {
   AMERICAN: "AA", DELTA: "DL", UNITED: "UA", SOUTHWEST: "WN", ALASKA: "AS", JETBLUE: "B6",
   SPIRIT: "NK", FRONTIER: "F9", ALLEGIANT: "G4", HAWAIIAN: "HA", BREEZE: "MX", AVELO: "XP", "SUN COUNTRY": "SY",
@@ -149,6 +150,7 @@ function isoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function parseDate(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+const dowOf = (s) => (parseDate(s).getDay() + 6) % 7; // 0 = Monday, like the schedules' dows bits
 function addDays(s, n) { const d = parseDate(s); d.setDate(d.getDate() + n); return isoDate(d); }
 // The FAA feed and live positions are "right now" only, so they show for yesterday, today or tomorrow
 function nearToday(date) {
@@ -171,8 +173,7 @@ function parseFlight(raw) {
 }
 
 async function findLegs({ carrier, num }) {
-  const tryCarriers = [carrier, ...(PARTNERS[carrier] ?? [])];
-  for (const c of tryCarriers) {
+  for (const c of withPartners(carrier)) {
     const table = await getJSON(`data/flights/${c}.json`);
     if (table?.[num]) return { operator: c, legs: table[num] };
   }
@@ -203,7 +204,7 @@ async function run() {
     }
     if (!found) return showError(`No recent schedule found for ${parsed.carrier} ${parsed.num}. It may be international, seasonal, or not reported to the BTS.`);
     history.replaceState(null, "", `?flight=${parsed.carrier}${parsed.num}&date=${date}`);
-    const dow = (parseDate(date).getDay() + 6) % 7;
+    const dow = dowOf(date);
     const legs = found.legs;
     const flying = legs.filter((l) => l.dows & (1 << dow));
     renderLegTabs(parsed, found.operator, legs, flying, date);
@@ -242,8 +243,8 @@ async function runRoute() {
   const brand = $("airline").value;
   const date = $("route-date").value;
   $("date").value = date;
-  const dow = (parseDate(date).getDay() + 6) % 7;
-  const codes = brand ? [brand, ...(PARTNERS[brand] ?? [])] : Object.keys(carriers);
+  const dow = dowOf(date);
+  const codes = brand ? withPartners(brand) : Object.keys(carriers);
   const found = [];
   const isCurrent = newView();
   await Promise.all(codes.map(async (c) => {
@@ -315,7 +316,7 @@ async function mergeLiveLeg(parsed, found, live) {
   if (!base) {
     const brand = OPERATED_BY[parsed.carrier] ?? parsed.carrier;
     let bestGap = Infinity;
-    for (const c of [brand, ...(PARTNERS[brand] ?? [])]) {
+    for (const c of withPartners(brand)) {
       const table = await getJSON(`data/flights/${c}.json`);
       for (const [num, legs] of Object.entries(table ?? {})) {
         for (const l of legs) {
@@ -489,7 +490,7 @@ function renderVerdict(p, notOnDate, date, hasWx) {
   $("verdict").textContent = `${label} ${cmp}`;
   const notes = [];
   if (!hasWx) notes.push("No weather forecast is available for this date yet, so this estimate uses flight history only.");
-  if (notOnDate) notes.push(`This flight didn't fly on ${DAYS[(parseDate(date).getDay() + 6) % 7]}s in recent schedules, so check your booking.`);
+  if (notOnDate) notes.push(`This flight didn't fly on ${DAYS[dowOf(date)]}s in recent schedules, so check your booking.`);
   if (metrics?.schedule_through) {
     const through = parseDate(metrics.schedule_through).toLocaleDateString("en", { month: "long", day: "numeric", year: "numeric" });
     notes.push(`Schedule details are from flights operated through ${through}, the latest government data, so confirm times with your airline.`);
@@ -745,6 +746,7 @@ async function showFaa(leg, date) {
 // Positions come from a small Vercel function (flight-position repo): browsers can't read ADS-B feeds directly
 // and the free feeds refuse Cloudflare Workers.
 const TEST_REG = location.hostname === "localhost" ? new URLSearchParams(location.search).get("reg") : null; // local testing only
+const ktToMph = (kt) => Math.round(kt * 1.15078);
 const POS_API = "https://flight-position.vercel.app/api/position";
 const POS_URL = (location.hostname === "localhost" && new URLSearchParams(location.search).get("live")) || POS_API;
 const ICAO = { AA: "AAL", DL: "DAL", UA: "UAL", WN: "SWA", AS: "ASA", B6: "JBU", NK: "NKS", F9: "FFT", G4: "AAY", HA: "HAL",
@@ -833,7 +835,7 @@ function drawLive(j, here, inbound = false) {
   routePts.forEach((p, i) => { const d = kmBetween(here, p); if (d < best) { best = d; k = i; } });
   const html = `<div style="color:${warm};line-height:0;transform:rotate(${j.track ?? bearing(routePts[k], routePts[Math.min(k + 1, routePts.length - 1)])}deg)">${PLANE_SVG.replace("26", "32").replace("26", "32")}</div>`;
   const icon = L.divIcon({ className: "live-plane", html, iconSize: [32, 32], iconAnchor: [16, 16] });
-  const tip = `${inbound ? "Your plane " + esc(j.reg) + " · " : ""}${esc(j.callsign)} · ${j.alt_ft === 0 ? "on the ground" : j.alt_ft != null ? j.alt_ft.toLocaleString() + " ft" : ""}${j.speed_kt ? " · " + Math.round(j.speed_kt * 1.15078) + " mph" : ""}`;
+  const tip = `${inbound ? "Your plane " + esc(j.reg) + " · " : ""}${esc(j.callsign)} · ${j.alt_ft === 0 ? "on the ground" : j.alt_ft != null ? j.alt_ft.toLocaleString() + " ft" : ""}${j.speed_kt ? " · " + ktToMph(j.speed_kt) + " mph" : ""}`;
   if (livePlane) { livePlane.setLatLng(here); livePlane.setIcon(icon); livePlane.setTooltipContent(tip); }
   else livePlane = L.marker(here, { icon, zIndexOffset: 1000 }).bindTooltip(tip, { direction: "top", offset: [0, -14] }).addTo(map);
   liveTrail?.remove(); liveTrail = null;
@@ -842,13 +844,13 @@ function drawLive(j, here, inbound = false) {
   const note = $("live-note");
   if (inbound) {
     const mi = Math.round(kmBetween(here, routePts[0]) * 0.621371);
-    const mph = j.speed_kt ? Math.round(j.speed_kt * 1.15078) : 0;
+    const mph = j.speed_kt ? ktToMph(j.speed_kt) : 0;
     const toward = j.track != null && Math.abs(((bearing(here, routePts[0]) - j.track + 540) % 360) - 180) < 45;
     const eta = j.alt_ft === 0 ? " It is on the ground right now." : (toward && mph > 100 ? ` Heading this way at ${mph} mph, it is about ${Math.max(1, Math.round(mi / mph * 60))} minutes away.` : " It is flying another route right now.");
     note.textContent = `Your plane (${j.reg}${j.type ? ", " + j.type : ""}) is right now ${mi.toLocaleString()} miles from ${$("o-code").textContent || "the departure airport"}, still flying as ${j.callsign ?? "another flight"}.${eta}`;
   } else {
     const age = j.updated > 5 ? ` · position ${j.updated}s old` : "";
-    note.textContent = `Live: ${j.callsign} at ${j.alt_ft != null ? j.alt_ft.toLocaleString() + " ft" : "unknown altitude"}${j.speed_kt ? ", " + Math.round(j.speed_kt * 1.15078) + " mph" : ""}${age}. Updates every 20 seconds.`;
+    note.textContent = `Live: ${j.callsign} at ${j.alt_ft != null ? j.alt_ft.toLocaleString() + " ft" : "unknown altitude"}${j.speed_kt ? ", " + ktToMph(j.speed_kt) + " mph" : ""}${age}. Updates every 20 seconds.`;
   }
   note.hidden = false;
   const det = planeDetails(j);
@@ -899,7 +901,7 @@ function renderInbound(leg, date, j) {
   const route = greatCircle([inb.lat, inb.lon], [o.lat, o.lon]);
   if (Math.min(...route.map((p) => kmBetween(here, p))) > 500) return false; // this tail is flying another leg
   const mi = Math.round(kmBetween(here, [o.lat, o.lon]) * 0.621371);
-  const mph = j.speed_kt ? Math.round(j.speed_kt * 1.15078) : 0;
+  const mph = j.speed_kt ? ktToMph(j.speed_kt) : 0;
   const landed = j.alt_ft === 0 && kmBetween(here, [o.lat, o.lon]) < 20;
   const from = inb.city ?? leg.inb;
   const lines = [`Inbound plane ${leg.reg} is coming from ${from} (${leg.inb}).`];
