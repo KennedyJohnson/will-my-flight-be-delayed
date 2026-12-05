@@ -77,7 +77,7 @@ const loadModel = () => (modelLoad ??= getJSON("data/model.json").then((m) => {
 
 let model, stats, airports, carriers, metrics, map, mapLayers = [];
 // Cloudflare Worker (worker/) that returns a flight number's scheduled route on a date from a live
-// schedule API. Empty = off: lookups use only the BTS schedules, which lag ~2 months.
+// schedule API. If it fails, lookups use only the BTS schedules, which lag ~2 months.
 const LIVE_URL = "https://will-my-flight-be-delayed.ken-j.workers.dev/";
 let setMode;
 // Each lookup (flight search, route search, picking a match or leg, switching search mode) starts a
@@ -190,7 +190,7 @@ async function run() {
       const merged = await Promise.all(live.map((l) => mergeLiveLeg(parsed, found, l)));
       if (!isCurrent()) return;
       const legs = merged.map((m) => m.leg);
-      renderLegTabs(parsed, { operator: merged[0].operator }, legs, legs, date);
+      renderLegTabs(parsed, merged[0].operator, legs, legs, date);
       renderLiveCheck(parsed, merged[0], date);
       await showLeg(parsed, merged[0].operator, legs[0], date, false);
       return;
@@ -200,7 +200,7 @@ async function run() {
     const dow = (parseDate(date).getDay() + 6) % 7;
     const legs = found.legs;
     const flying = legs.filter((l) => l.dows & (1 << dow));
-    renderLegTabs(parsed, found, legs, flying, date);
+    renderLegTabs(parsed, found.operator, legs, flying, date);
     // The live lookup answered (not null) but listed nothing on this date: the flight likely
     // doesn't operate then (seasonal or cancelled route), so say so instead of implying it does.
     const days = (parseDate(date) - Date.now()) / 864e5;
@@ -286,7 +286,6 @@ async function runRoute() {
 function showError(msg) { $("error").textContent = msg; $("error").hidden = false; }
 
 async function lookupLive(parsed, date) {
-  if (!LIVE_URL) return null;
   try {
     const r = await fetch(`${LIVE_URL}?flight=${parsed.carrier}${parsed.num}&date=${date}`, { signal: AbortSignal.timeout(6000) });
     if (!r.ok) return null;
@@ -365,7 +364,7 @@ function renderRouteCheck(parsed, legs, flying, notListed = false) {
   $("route-check").hidden = false;
 }
 
-function renderLegTabs(parsed, found, legs, flying, date) {
+function renderLegTabs(parsed, operator, legs, flying, date) {
   const box = $("legs");
   box.innerHTML = "";
   if (legs.length < 2) return;
@@ -377,7 +376,7 @@ function renderLegTabs(parsed, found, legs, flying, date) {
     b.onclick = () => {
       box.querySelectorAll(".btn").forEach((c) => c.classList.remove("active"));
       b.classList.add("active");
-      showLeg(parsed, found.operator, l, date, !flying.includes(l));
+      showLeg(parsed, operator, l, date, !flying.includes(l));
     };
     box.appendChild(b);
   });
@@ -448,7 +447,7 @@ async function showLeg(parsed, operator, leg, date, notOnDate) {
   renderVerdict(res.p, notOnDate, date, !!(oWx && dWx));
   renderStats(leg, operator);
   renderDrivers(res, row);
-  renderWeather(leg, oWx, dWx, date, arrDate);
+  renderWeather(leg, oWx, dWx);
   renderMap(leg);
   startLive(parsed, operator, leg, date);
   showFaa(leg, date);
@@ -513,7 +512,7 @@ function renderStats(leg, operator) {
   $("stats").innerHTML = cards.map(([k, v, s]) => `<div class="stat"><div class="v">${v}</div><div class="l">${k}</div><div class="s">${s}</div></div>`).join("");
 }
 
-function describe(feature, value) {
+function describe(feature) {
   if (feature.startsWith("o_") || feature.startsWith("d_")) {
     const where = feature[0] === "o" ? "Origin" : "Destination";
     const k = feature.slice(2);
@@ -601,14 +600,6 @@ function bearing(p, q) {
   return deg(Math.atan2(Math.sin(Δλ) * Math.cos(φ2), Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ)));
 }
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-let tiles;
-function setTiles() {
-  tiles?.remove();
-  const style = document.documentElement.dataset.theme === "light" ? "World_Light_Gray_Base" : "World_Dark_Gray_Base";
-  tiles = L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${style}/MapServer/tile/{z}/{y}/{x}`, {
-    attribution: "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors", maxZoom: 12,
-  }).addTo(map);
-}
 const PLANE_SVG = `<svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" stroke="#fff" stroke-width=".8" d="M12 2c.8 0 1.3.9 1.3 2v5.2l7.7 4.6v2l-7.7-2.3v4.8l2.2 1.7V22L12 21l-3.5 1v-1.9l2.2-1.7v-4.8L3 14.8v-2l7.7-4.6V4c0-1.1.5-2 1.3-2z"/></svg>`;
 let anim;
 
@@ -618,7 +609,9 @@ function renderMap(leg) {
   if (!o || !d || $("map").hidden) return;
   if (!map) {
     map = L.map("map", { zoomControl: false, attributionControl: true, worldCopyJump: true, scrollWheelZoom: false });
-    setTiles();
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+      attribution: "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors", maxZoom: 12,
+    }).addTo(map);
   }
   const accent = css("--accent");
   mapLayers.forEach((l) => l.remove());
@@ -661,7 +654,7 @@ const FAA_SEV = { closed: 0, "ground stop": 1, "ground delay program": 2, "airsp
 const FAA_LABEL = { closed: "Airport closed", "ground stop": "Ground stop", "ground delay program": "Ground delay",
   "airspace flow program": "En-route hold", "arrival delay": "Arrival delays", "departure delay": "Departure delays" };
 const FAA_SHOW = 6;
-let faaCache = null, faaTimer = null, faaMine = [], faaExpanded = false;
+let faaCache = null, faaMine = [], faaExpanded = false;
 
 function faaBase() {
   return (typeof POS_URL !== "undefined" ? POS_URL : "").replace(/\/api\/position.*$/, "");
@@ -719,7 +712,7 @@ async function refreshAlerts() {
 function startAlerts() {
   refreshAlerts();
   const tick = () => { if (document.visibilityState === "visible") refreshAlerts(); };
-  faaTimer = setInterval(tick, 120000);
+  setInterval(tick, 120000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && (!faaCache || Date.now() - faaCache.at > 120000)) refreshAlerts();
   });
