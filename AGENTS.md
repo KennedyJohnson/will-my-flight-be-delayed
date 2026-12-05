@@ -1,22 +1,21 @@
 # Will My Flight Be Delayed?
 
-Static GitHub Pages site (`docs/`, served from main) predicting P(arrival 15+ min late, or cancelled/diverted) for a US domestic flight. LightGBM model trained in Python, flattened to JSON, evaluated in the browser. No backend.
+Static Pages site (`docs/`) giving P(arrival 15+ min late, or cancelled/diverted) for a US domestic flight. Python pipeline trains LightGBM; trees exported to JSON and evaluated in the browser. No backend.
 
-## Pipeline (`pipeline/`, run in order; `raw/` is gitignored, ~1 GB)
-- `00_download.py` - rolling 24 months of BTS On-Time zips (`raw/YYYY_M.zip`), OurAirports `airports.csv`, FAA registry → `raw/faa/{MASTER,ACFTREF}.txt`. `--check` prints latest BTS month only. FAA needs a browser User-Agent (503s otherwise).
-- `01_load.py` → `raw/flights.parquet` (target `delayed`).
-- `02_weather.py` - Open-Meteo hourly weather per airport (incl. visibility, in feet). Workflow runs `--forecast` (Historical Forecast API → `raw/weather_fc/`) and trains/scores with `WX_SRC=weather_fc` so training matches the forecasts the site serves; without the flag it uses the archive → `raw/weather/` (no visibility there). Reuses existing files, fetching only days after each file ends and trimming days before the window.
-- `features.py` - shared feature code (turn time, holidays, aircraft age/type, weather join, target encoding).
-- `train.py` (run from `pipeline/`) - validates on last 2 months (derived from data), SHAP feature pruning, final model on all data → `raw/model.txt`, `report/metrics.json` + SHAP pngs. `SMOKE=1` = fast 300k-row run into `raw/smoke`.
-- `scorecard.py` (from `pipeline/`, BEFORE train/export) - scores the *published* model (`docs/data/model.json` + stats + schedules, Python port of `model.js`) on flights after its training window → appends to `docs/data/scorecard.json`; writes `raw/drift.txt` if live AUC < validation AUC - 0.03 (workflow opens an issue).
-- `check_metrics.py` - fails if new validation AUC drops >0.02 vs committed `report/metrics.json`.
-- `export.py` (from `pipeline/`) → `docs/data/{model,stats,airports,carriers,metrics}.json`, `docs/data/flights/<carrier>.json` (schedules from last 8 weeks).
+## Commands
+- Setup: `cd ~/Documents/Github/will-my-flight-be-delayed && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` (Python 3.14 locally, 3.15 in CI)
+- Preview: `cd ~/Documents/Github/will-my-flight-be-delayed && python3 -m http.server 8000 -d docs`, look up a flight, then `mobile-check http://localhost:8000`
+- Tests: none. Quick checks: `.venv/bin/python -m py_compile pipeline/*.py` and `for f in docs/js/*.js; do node --check $f; done`.
+- Fast pipeline run: `cd pipeline && SMOKE=1 WX_SRC=weather_fc ../.venv/bin/python train.py` (needs `raw/`, ~1 GB from `00_download.py`/`01_load.py`/`02_weather.py --forecast`; skip for UI-only changes)
+- Deploy: push to main. Full retrain (2-4 h, lots of RAM) belongs to `retrain.yml`; don't run it unless asked.
 
-## Site
-`docs/index.html`, `docs/js/app.js` (UI, flight lookup, live forecast weather from Open-Meteo), `docs/js/model.js` (tree evaluator). Stale banner shows when `metrics.schedule_through` > 150 days old.
+## Rules
+- Pipeline order (from `pipeline/`, `WX_SRC=weather_fc`): `scorecard.py` BEFORE `train.py` (it scores the published model), then `check_metrics.py` (gate: fails if AUC drops >0.02), then `export.py`. See `retrain.yml`.
+- Committed by bots: `docs/data/**`, `report/**` (weekly `retrain.yml`). `git pull --rebase` first; regenerate, never hand-edit.
+- Edit together: `docs/js/model.js` ↔ the Python port in `pipeline/scorecard.py`; feature rules in `pipeline/features.py` (e.g. `holidays_for()`) ↔ browser copies in `docs/js/app.js`.
+- Bump `css/style.css?v=N` in `docs/index.html` when changing CSS.
+- External services the site calls: Cloudflare Worker in `worker/` (`LIVE_URL` in `app.js`; today's route via AeroDataBox, deployed by Cloudflare Workers Builds) and `flight-position` repo's Vercel API (`POS_API`, live position + FAA alerts). Site must still work if either fails.
+- Secrets: `RAPIDAPI_KEY` is a Cloudflare Worker secret (dashboard only). The pipeline needs no keys.
+- `00_download.py` needs a browser User-Agent for the FAA registry (503 otherwise).
 
-## Live route lookup (`worker/`)
-Cloudflare Worker `will-my-flight-be-delayed` (https://will-my-flight-be-delayed.ken-j.workers.dev, deployed by Cloudflare Workers Builds with root directory `worker`): `GET ?flight=AA2472&date=YYYY-MM-DD` → today's scheduled legs from AeroDataBox (RapidAPI free plan, ~600 units/mo), edge-cached. The RapidAPI key is a Worker secret (`RAPIDAPI_KEY`) set in the Cloudflare dashboard. `LIVE_URL` in `docs/js/app.js` points the site at it (empty = off). The site borrows history features from the BTS leg on the same route (same number, else the airline's regular flight nearest in time) and falls back to BTS-only when the Worker fails.
-
-## Automation
-`.github/workflows/retrain.yml` - weekly check; full retrain only when a new BTS month appears (or manual `force`). ~2-4 h on the runner. Commits `docs/ report/` + `docs/data/last_updated.json` every run (keeps cron alive). Requests a Pages build after pushing. Failure → `stale-data` issue.
+Done when: a sample flight predicts with no console errors, `mobile-check` passes, and `check_metrics.py` passes after any retrain.
