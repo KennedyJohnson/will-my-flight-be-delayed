@@ -10,6 +10,7 @@ const PARTNERS = {
   AA: ["MQ", "OH", "YX", "PT", "ZW"], DL: ["9E", "OO", "YX"], UA: ["OO", "YX", "ZW", "G7", "C5"],
   AS: ["QX", "OO"], HA: [], WN: [], B6: [], NK: [], F9: [], G4: [],
 };
+const withPartners = (c) => [c, ...(PARTNERS[c] ?? [])];
 const NAME_TO_CODE = {
   AMERICAN: "AA", DELTA: "DL", UNITED: "UA", SOUTHWEST: "WN", ALASKA: "AS", JETBLUE: "B6",
   SPIRIT: "NK", FRONTIER: "F9", ALLEGIANT: "G4", HAWAIIAN: "HA", BREEZE: "MX", AVELO: "XP", "SUN COUNTRY": "SY",
@@ -77,9 +78,8 @@ const loadModel = () => (modelLoad ??= getJSON("data/model.json").then((m) => {
 
 let model, stats, airports, carriers, metrics, map, mapLayers = [];
 // Cloudflare Worker (worker/) that returns a flight number's scheduled route on a date from a live
-// schedule API. Empty = off: lookups use only the BTS schedules, which lag ~2 months.
+// schedule API. If it fails, lookups use only the BTS schedules, which lag ~2 months.
 const LIVE_URL = "https://will-my-flight-be-delayed.ken-j.workers.dev/";
-let setMode;
 // Each lookup (flight search, route search, picking a match or leg, switching search mode) starts a
 // new view. Async work from an older view checks its isCurrent() and drops its result rather than
 // drawing over the newer one (e.g. slow weather for the flight you picked first).
@@ -99,13 +99,6 @@ async function init() {
     runRoute().catch((err) => { console.error(err); showError("Something went wrong loading schedules. Please try again."); });
   };
   $("route-date").value = $("date").value;
-  setMode = (route) => {
-    newView();
-    $("mode-num").classList.toggle("active", !route);
-    $("mode-route").classList.toggle("active", route);
-    $("search").hidden = route; $("route-search").hidden = !route; $("examples").hidden = route;
-    $("matches").hidden = true; $("error").hidden = true;
-  };
   // Airlines reuse flight numbers, and our schedules lag the BTS release by ~2 months, so a number
   // can point to last season's route. Let the user jump to a route search for the same airline.
   $("route-check-btn").onclick = () => {
@@ -144,11 +137,26 @@ async function init() {
   }
 }
 
+// Switch between the flight-number search and the airline & route search
+function setMode(route) {
+  newView();
+  $("mode-num").classList.toggle("active", !route);
+  $("mode-route").classList.toggle("active", route);
+  $("search").hidden = route; $("route-search").hidden = !route; $("examples").hidden = route;
+  $("matches").hidden = true; $("error").hidden = true;
+}
+
 function isoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function parseDate(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+const dowOf = (s) => (parseDate(s).getDay() + 6) % 7; // 0 = Monday, like the schedules' dows bits
 function addDays(s, n) { const d = parseDate(s); d.setDate(d.getDate() + n); return isoDate(d); }
+// The FAA feed and live positions are "right now" only, so they show for yesterday, today or tomorrow
+function nearToday(date) {
+  const today = isoDate(new Date());
+  return date >= addDays(today, -1) && date <= addDays(today, 1);
+}
 function fmtTime(hhmm) {
   const h = Math.floor(hhmm / 100) % 24, m = hhmm % 100;
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
@@ -165,8 +173,7 @@ function parseFlight(raw) {
 }
 
 async function findLegs({ carrier, num }) {
-  const tryCarriers = [carrier, ...(PARTNERS[carrier] ?? [])];
-  for (const c of tryCarriers) {
+  for (const c of withPartners(carrier)) {
     const table = await getJSON(`data/flights/${c}.json`);
     if (table?.[num]) return { operator: c, legs: table[num] };
   }
@@ -190,17 +197,17 @@ async function run() {
       const merged = await Promise.all(live.map((l) => mergeLiveLeg(parsed, found, l)));
       if (!isCurrent()) return;
       const legs = merged.map((m) => m.leg);
-      renderLegTabs(parsed, { operator: merged[0].operator }, legs, legs, date);
+      renderLegTabs(parsed, merged[0].operator, legs, legs, date);
       renderLiveCheck(parsed, merged[0], date);
       await showLeg(parsed, merged[0].operator, legs[0], date, false);
       return;
     }
     if (!found) return showError(`No recent schedule found for ${parsed.carrier} ${parsed.num}. It may be international, seasonal, or not reported to the BTS.`);
     history.replaceState(null, "", `?flight=${parsed.carrier}${parsed.num}&date=${date}`);
-    const dow = (parseDate(date).getDay() + 6) % 7;
+    const dow = dowOf(date);
     const legs = found.legs;
     const flying = legs.filter((l) => l.dows & (1 << dow));
-    renderLegTabs(parsed, found, legs, flying, date);
+    renderLegTabs(parsed, found.operator, legs, flying, date);
     // The live lookup answered (not null) but listed nothing on this date: the flight likely
     // doesn't operate then (seasonal or cancelled route), so say so instead of implying it does.
     const days = (parseDate(date) - Date.now()) / 864e5;
@@ -236,8 +243,8 @@ async function runRoute() {
   const brand = $("airline").value;
   const date = $("route-date").value;
   $("date").value = date;
-  const dow = (parseDate(date).getDay() + 6) % 7;
-  const codes = brand ? [brand, ...(PARTNERS[brand] ?? [])] : Object.keys(carriers);
+  const dow = dowOf(date);
+  const codes = brand ? withPartners(brand) : Object.keys(carriers);
   const found = [];
   const isCurrent = newView();
   await Promise.all(codes.map(async (c) => {
@@ -286,7 +293,6 @@ async function runRoute() {
 function showError(msg) { $("error").textContent = msg; $("error").hidden = false; }
 
 async function lookupLive(parsed, date) {
-  if (!LIVE_URL) return null;
   try {
     const r = await fetch(`${LIVE_URL}?flight=${parsed.carrier}${parsed.num}&date=${date}`, { signal: AbortSignal.timeout(6000) });
     if (!r.ok) return null;
@@ -310,7 +316,7 @@ async function mergeLiveLeg(parsed, found, live) {
   if (!base) {
     const brand = OPERATED_BY[parsed.carrier] ?? parsed.carrier;
     let bestGap = Infinity;
-    for (const c of [brand, ...(PARTNERS[brand] ?? [])]) {
+    for (const c of withPartners(brand)) {
       const table = await getJSON(`data/flights/${c}.json`);
       for (const [num, legs] of Object.entries(table ?? {})) {
         for (const l of legs) {
@@ -365,7 +371,7 @@ function renderRouteCheck(parsed, legs, flying, notListed = false) {
   $("route-check").hidden = false;
 }
 
-function renderLegTabs(parsed, found, legs, flying, date) {
+function renderLegTabs(parsed, operator, legs, flying, date) {
   const box = $("legs");
   box.innerHTML = "";
   if (legs.length < 2) return;
@@ -377,7 +383,7 @@ function renderLegTabs(parsed, found, legs, flying, date) {
     b.onclick = () => {
       box.querySelectorAll(".btn").forEach((c) => c.classList.remove("active"));
       b.classList.add("active");
-      showLeg(parsed, found.operator, l, date, !flying.includes(l));
+      showLeg(parsed, operator, l, date, !flying.includes(l));
     };
     box.appendChild(b);
   });
@@ -448,7 +454,7 @@ async function showLeg(parsed, operator, leg, date, notOnDate) {
   renderVerdict(res.p, notOnDate, date, !!(oWx && dWx));
   renderStats(leg, operator);
   renderDrivers(res, row);
-  renderWeather(leg, oWx, dWx, date, arrDate);
+  renderWeather(leg, oWx, dWx);
   renderMap(leg);
   startLive(parsed, operator, leg, date);
   showFaa(leg, date);
@@ -484,7 +490,7 @@ function renderVerdict(p, notOnDate, date, hasWx) {
   $("verdict").textContent = `${label} ${cmp}`;
   const notes = [];
   if (!hasWx) notes.push("No weather forecast is available for this date yet, so this estimate uses flight history only.");
-  if (notOnDate) notes.push(`This flight didn't fly on ${DAYS[(parseDate(date).getDay() + 6) % 7]}s in recent schedules, so check your booking.`);
+  if (notOnDate) notes.push(`This flight didn't fly on ${DAYS[dowOf(date)]}s in recent schedules, so check your booking.`);
   if (metrics?.schedule_through) {
     const through = parseDate(metrics.schedule_through).toLocaleDateString("en", { month: "long", day: "numeric", year: "numeric" });
     notes.push(`Schedule details are from flights operated through ${through}, the latest government data, so confirm times with your airline.`);
@@ -513,7 +519,7 @@ function renderStats(leg, operator) {
   $("stats").innerHTML = cards.map(([k, v, s]) => `<div class="stat"><div class="v">${v}</div><div class="l">${k}</div><div class="s">${s}</div></div>`).join("");
 }
 
-function describe(feature, value) {
+function describe(feature) {
   if (feature.startsWith("o_") || feature.startsWith("d_")) {
     const where = feature[0] === "o" ? "Origin" : "Destination";
     const k = feature.slice(2);
@@ -559,9 +565,9 @@ function renderDrivers(res, row) {
 
 function wxCard(where, code, wx, time) {
   if (!wx) return `<div class="wx"><div class="where">${where} · ${code}</div><div class="t">No forecast yet</div></div>`;
-  const [desc] = WMO[wx.weather_code] ?? ["–"];
+  const [desc, icon = ""] = WMO[wx.weather_code] ?? ["–"];
   return `<div class="wx"><div class="where">${where} · ${code} · ${time}</div>
-    <div class="t">${(WMO[wx.weather_code] ?? [])[1] ?? ""} ${Math.round(wx.temperature_2m)}°F, ${desc.toLowerCase()}</div>
+    <div class="t">${icon} ${Math.round(wx.temperature_2m)}°F, ${desc.toLowerCase()}</div>
     <ul><li>Wind ${Math.round(wx.wind_speed_10m)} mph, gusts ${Math.round(wx.wind_gusts_10m)} mph</li>
     <li>Cloud cover ${Math.round(wx.cloud_cover)}% (low clouds ${Math.round(wx.cloud_cover_low)}%)</li>
     ${wx.visibility != null ? `<li>Visibility ${(wx.visibility / 5280).toFixed(1)} mi</li>` : ""}
@@ -601,14 +607,6 @@ function bearing(p, q) {
   return deg(Math.atan2(Math.sin(Δλ) * Math.cos(φ2), Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ)));
 }
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-let tiles;
-function setTiles() {
-  tiles?.remove();
-  const style = document.documentElement.dataset.theme === "light" ? "World_Light_Gray_Base" : "World_Dark_Gray_Base";
-  tiles = L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${style}/MapServer/tile/{z}/{y}/{x}`, {
-    attribution: "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors", maxZoom: 12,
-  }).addTo(map);
-}
 const PLANE_SVG = `<svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" stroke="#fff" stroke-width=".8" d="M12 2c.8 0 1.3.9 1.3 2v5.2l7.7 4.6v2l-7.7-2.3v4.8l2.2 1.7V22L12 21l-3.5 1v-1.9l2.2-1.7v-4.8L3 14.8v-2l7.7-4.6V4c0-1.1.5-2 1.3-2z"/></svg>`;
 let anim;
 
@@ -618,7 +616,9 @@ function renderMap(leg) {
   if (!o || !d || $("map").hidden) return;
   if (!map) {
     map = L.map("map", { zoomControl: false, attributionControl: true, worldCopyJump: true, scrollWheelZoom: false });
-    setTiles();
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+      attribution: "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors", maxZoom: 12,
+    }).addTo(map);
   }
   const accent = css("--accent");
   mapLayers.forEach((l) => l.remove());
@@ -661,16 +661,11 @@ const FAA_SEV = { closed: 0, "ground stop": 1, "ground delay program": 2, "airsp
 const FAA_LABEL = { closed: "Airport closed", "ground stop": "Ground stop", "ground delay program": "Ground delay",
   "airspace flow program": "En-route hold", "arrival delay": "Arrival delays", "departure delay": "Departure delays" };
 const FAA_SHOW = 6;
-let faaCache = null, faaTimer = null, faaMine = [], faaExpanded = false;
-
-function faaBase() {
-  return (typeof POS_URL !== "undefined" ? POS_URL : "").replace(/\/api\/position.*$/, "");
-}
+let faaCache = null, faaMine = [], faaExpanded = false;
 
 async function fetchFaa(maxAgeMs = 60000) {
   if (faaCache && Date.now() - faaCache.at < maxAgeMs) return faaCache.data;
-  const base = faaBase();
-  if (!base) return null;
+  const base = POS_URL.replace(/\/api\/position.*$/, "");
   const j = await (await fetch(`${base}/api/faa?all=1`, { signal: AbortSignal.timeout(8000) })).json();
   if (j.unavailable) return null;
   j.delays = (j.delays ?? []).sort((a, b) => (FAA_SEV[a.kind] ?? 4) - (FAA_SEV[b.kind] ?? 4));
@@ -682,6 +677,10 @@ function faaWhere(d) {
   if (!d.airport) return `${esc(d.area)} airspace`;
   const a = airports[d.airport];
   return a?.city ? `${esc(a.city)} (${esc(d.airport)})` : esc(d.airport);
+}
+
+function faaTrend(d) {
+  return d.trend === "increasing" ? ", and getting longer" : d.trend === "decreasing" ? ", but easing" : "";
 }
 
 function faaUpdated(s) {
@@ -699,9 +698,8 @@ function renderAlerts(j) {
   const shown = faaExpanded ? ordered : ordered.slice(0, FAA_SHOW);
   $("alerts-list").innerHTML = list.length
     ? shown.map((d) => {
-        const trend = d.trend === "increasing" ? ", and getting longer" : d.trend === "decreasing" ? ", but easing" : "";
         return `<li class="sev-${FAA_SEV[d.kind] ?? 4}${mine(d) ? " mine" : ""}"><span class="kind">${esc(FAA_LABEL[d.kind] ?? d.kind)}</span>` +
-          `<span><b>${faaWhere(d)}</b>${mine(d) ? `<span class="yours">your flight</span>` : ""}: ${esc(d.text)}${trend}${d.reason ? ` (${esc(d.reason)})` : ""}.</span></li>`;
+          `<span><b>${faaWhere(d)}</b>${mine(d) ? `<span class="yours">your flight</span>` : ""}: ${esc(d.text)}${faaTrend(d)}${d.reason ? ` (${esc(d.reason)})` : ""}.</span></li>`;
       }).join("")
     : `<li class="clear">No ground stops, ground delay programs or major airport delays reported by the FAA right now.</li>`;
   const more = $("alerts-more");
@@ -719,7 +717,7 @@ async function refreshAlerts() {
 function startAlerts() {
   refreshAlerts();
   const tick = () => { if (document.visibilityState === "visible") refreshAlerts(); };
-  faaTimer = setInterval(tick, 120000);
+  setInterval(tick, 120000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && (!faaCache || Date.now() - faaCache.at > 120000)) refreshAlerts();
   });
@@ -729,8 +727,7 @@ async function showFaa(leg, date) {
   const box = $("faa"); box.hidden = true;
   faaMine = [leg.o, leg.d];
   if (faaCache) renderAlerts(faaCache.data); // re-sort the board so this flight's airports come first
-  const today = isoDate(new Date());
-  if (date < addDays(today, -1) || date > addDays(today, 1)) return; // the FAA feed is "right now" only
+  if (!nearToday(date)) return;
   try {
     const j = await fetchFaa();
     const hits = (j?.delays ?? []).filter((d) => d.airport === leg.o || d.airport === leg.d);
@@ -738,8 +735,7 @@ async function showFaa(leg, date) {
     const name = (c) => airports[c]?.city ?? c;
     const lines = hits.map((d) => {
       const where = `${esc(name(d.airport))} (${esc(d.airport)})`;
-      const trend = d.trend === "increasing" ? ", and getting longer" : d.trend === "decreasing" ? ", but easing" : "";
-      return `<b>${where}:</b> ${esc(d.text)}${trend}${d.reason ? ` (${esc(d.reason)})` : ""}.`;
+      return `<b>${where}:</b> ${esc(d.text)}${faaTrend(d)}${d.reason ? ` (${esc(d.reason)})` : ""}.`;
     });
     $("faa-text").innerHTML = `<b>FAA airport status right now</b><br>${lines.join("<br>")}<small>From the FAA's live airport status feed. This is today's situation at the airport and is not part of the model's estimate below.</small>`;
     box.hidden = false;
@@ -750,17 +746,20 @@ async function showFaa(leg, date) {
 // Positions come from a small Vercel function (flight-position repo): browsers can't read ADS-B feeds directly
 // and the free feeds refuse Cloudflare Workers.
 const TEST_REG = location.hostname === "localhost" ? new URLSearchParams(location.search).get("reg") : null; // local testing only
+const ktToMph = (kt) => Math.round(kt * 1.15078);
 const POS_API = "https://flight-position.vercel.app/api/position";
 const POS_URL = (location.hostname === "localhost" && new URLSearchParams(location.search).get("live")) || POS_API;
 const ICAO = { AA: "AAL", DL: "DAL", UA: "UAL", WN: "SWA", AS: "ASA", B6: "JBU", NK: "NKS", F9: "FFT", G4: "AAY", HA: "HAL",
   SY: "SCX", YX: "RPA", OO: "SKW", MQ: "ENY", "9E": "EDV", OH: "JIA", YV: "ASH", QX: "QXE", CP: "CPZ", ZW: "AWI",
   G7: "GJS", PT: "PDT", EV: "ASQ", MX: "MXY", XP: "VXP", "3M": "SIL" };
+// POS_URL may already carry a query string (the local ?live= override)
+const posUrl = (query) => `${POS_URL}${POS_URL.includes("?") ? "&" : "?"}${query}`;
 let routePts = [], decoPlane, livePlane, liveTrail, liveTimer, liveMisses = 0, liveCtx;
 
 function stopLive() {
   clearInterval(liveTimer); liveTimer = null; liveMisses = 0;
   livePlane?.remove(); liveTrail?.remove(); livePlane = liveTrail = null;
-  const note = $("live-note"); if (note) note.hidden = true;
+  $("live-note").hidden = true;
 }
 
 function kmBetween(a, b) {
@@ -770,9 +769,7 @@ function kmBetween(a, b) {
 }
 
 function startLive(parsed, operator, leg, date) {
-  if (!POS_URL || !map || !routePts.length) return;
-  const today = isoDate(new Date());
-  if (date < addDays(today, -1) || date > addDays(today, 1)) return;
+  if (!map || !routePts.length || !nearToday(date)) return;
   const prefixes = [...new Set([parsed.carrier, operator].map((c) => ICAO[c]).filter(Boolean))];
   const callsigns = prefixes.map((p) => `${p}${parsed.num}`);
   if (!callsigns.length && !leg.reg && !TEST_REG) return;
@@ -786,7 +783,7 @@ async function pollLive() {
   const ctx = liveCtx; if (!ctx) return;
   for (const cs of ctx.callsigns) {
     try {
-      const r = await fetch(`${POS_URL}${POS_URL.includes("?") ? "&" : "?"}callsign=${cs}`);
+      const r = await fetch(posUrl(`callsign=${cs}`));
       const j = await r.json();
       if (ctx !== liveCtx) return;
       if (j.unavailable) { liveMisses = 99; continue; }
@@ -801,7 +798,7 @@ async function pollLive() {
   if (ctx !== liveCtx) return;
   if (ctx.reg && !livePlane) {
     try {
-      const j = await (await fetch(`${POS_URL}${POS_URL.includes("?") ? "&" : "?"}reg=${encodeURIComponent(ctx.reg)}`)).json();
+      const j = await (await fetch(posUrl(`reg=${encodeURIComponent(ctx.reg)}`))).json();
       if (ctx !== liveCtx) return;
       if (j.found) { liveMisses = 0; return drawLive(j, [j.lat, j.lon], true); }
     } catch { /* feed unavailable */ }
@@ -809,7 +806,7 @@ async function pollLive() {
   if (++liveMisses >= 12) { clearInterval(liveTimer); liveTimer = null; }
   const note = $("live-note");
   if (liveMisses >= 99) return; // tracking feed unavailable: stay quiet
-  if (!livePlane && note) { note.textContent = "Live position shows here once the flight is in the air."; note.hidden = false; }
+  if (!livePlane) { note.textContent = "Live position shows here once the flight is in the air."; note.hidden = false; }
 }
 
 
@@ -838,27 +835,26 @@ function drawLive(j, here, inbound = false) {
   routePts.forEach((p, i) => { const d = kmBetween(here, p); if (d < best) { best = d; k = i; } });
   const html = `<div style="color:${warm};line-height:0;transform:rotate(${j.track ?? bearing(routePts[k], routePts[Math.min(k + 1, routePts.length - 1)])}deg)">${PLANE_SVG.replace("26", "32").replace("26", "32")}</div>`;
   const icon = L.divIcon({ className: "live-plane", html, iconSize: [32, 32], iconAnchor: [16, 16] });
-  const tip = `${inbound ? "Your plane " + esc(j.reg) + " · " : ""}${esc(j.callsign)} · ${j.alt_ft === 0 ? "on the ground" : j.alt_ft != null ? j.alt_ft.toLocaleString() + " ft" : ""}${j.speed_kt ? " · " + Math.round(j.speed_kt * 1.15078) + " mph" : ""}`;
+  const tip = `${inbound ? "Your plane " + esc(j.reg) + " · " : ""}${esc(j.callsign)} · ${j.alt_ft === 0 ? "on the ground" : j.alt_ft != null ? j.alt_ft.toLocaleString() + " ft" : ""}${j.speed_kt ? " · " + ktToMph(j.speed_kt) + " mph" : ""}`;
   if (livePlane) { livePlane.setLatLng(here); livePlane.setIcon(icon); livePlane.setTooltipContent(tip); }
   else livePlane = L.marker(here, { icon, zIndexOffset: 1000 }).bindTooltip(tip, { direction: "top", offset: [0, -14] }).addTo(map);
   liveTrail?.remove(); liveTrail = null;
   if (!inbound) liveTrail = L.polyline(routePts.slice(0, k + 1), { color: warm, weight: 3, opacity: 0.9 }).addTo(map);
   else map.fitBounds(L.latLngBounds([...routePts, here]), { padding: [50, 50] });
   const note = $("live-note");
-  if (note && inbound) {
+  if (inbound) {
     const mi = Math.round(kmBetween(here, routePts[0]) * 0.621371);
-    const mph = j.speed_kt ? Math.round(j.speed_kt * 1.15078) : 0;
+    const mph = j.speed_kt ? ktToMph(j.speed_kt) : 0;
     const toward = j.track != null && Math.abs(((bearing(here, routePts[0]) - j.track + 540) % 360) - 180) < 45;
     const eta = j.alt_ft === 0 ? " It is on the ground right now." : (toward && mph > 100 ? ` Heading this way at ${mph} mph, it is about ${Math.max(1, Math.round(mi / mph * 60))} minutes away.` : " It is flying another route right now.");
-    note.textContent = `Your plane (${j.reg}${j.type ? ", " + j.type : ""}) is right now ${mi.toLocaleString()} miles from ${routePts.length ? ($("o-code").textContent || "the departure airport") : "the departure airport"}, still flying as ${j.callsign ?? "another flight"}.${eta}`;
-    note.hidden = false;
-  } else if (note) {
+    note.textContent = `Your plane (${j.reg}${j.type ? ", " + j.type : ""}) is right now ${mi.toLocaleString()} miles from ${$("o-code").textContent || "the departure airport"}, still flying as ${j.callsign ?? "another flight"}.${eta}`;
+  } else {
     const age = j.updated > 5 ? ` · position ${j.updated}s old` : "";
-    note.textContent = `Live: ${j.callsign} at ${j.alt_ft != null ? j.alt_ft.toLocaleString() + " ft" : "unknown altitude"}${j.speed_kt ? ", " + Math.round(j.speed_kt * 1.15078) + " mph" : ""}${age}. Updates every 20 seconds.`;
-    note.hidden = false;
+    note.textContent = `Live: ${j.callsign} at ${j.alt_ft != null ? j.alt_ft.toLocaleString() + " ft" : "unknown altitude"}${j.speed_kt ? ", " + ktToMph(j.speed_kt) + " mph" : ""}${age}. Updates every 20 seconds.`;
   }
-  const det = planeDetails(j), note2 = $("live-note");
-  if (note2 && !note2.hidden && det) { const s = document.createElement("span"); s.textContent = det; note2.append(document.createElement("br"), s); }
+  note.hidden = false;
+  const det = planeDetails(j);
+  if (det) { const s = document.createElement("span"); s.textContent = det; note.append(document.createElement("br"), s); }
 }
 
 // ---------- Inbound aircraft ----------
@@ -895,7 +891,7 @@ let inboundTimer = null, inboundToken = null;
 
 function hideInbound() {
   clearInterval(inboundTimer); inboundTimer = null; inboundToken = null;
-  const box = $("inbound"); if (box) box.hidden = true;
+  $("inbound").hidden = true;
 }
 
 function renderInbound(leg, date, j) {
@@ -905,7 +901,7 @@ function renderInbound(leg, date, j) {
   const route = greatCircle([inb.lat, inb.lon], [o.lat, o.lon]);
   if (Math.min(...route.map((p) => kmBetween(here, p))) > 500) return false; // this tail is flying another leg
   const mi = Math.round(kmBetween(here, [o.lat, o.lon]) * 0.621371);
-  const mph = j.speed_kt ? Math.round(j.speed_kt * 1.15078) : 0;
+  const mph = j.speed_kt ? ktToMph(j.speed_kt) : 0;
   const landed = j.alt_ft === 0 && kmBetween(here, [o.lat, o.lon]) < 20;
   const from = inb.city ?? leg.inb;
   const lines = [`Inbound plane ${leg.reg} is coming from ${from} (${leg.inb}).`];
@@ -929,13 +925,12 @@ function renderInbound(leg, date, j) {
 async function showInbound(leg, date) {
   hideInbound();
   const reg = TEST_REG || leg.reg;
-  const today = isoDate(new Date());
-  if (!reg || !POS_URL || !leg.inb || leg.inb === "Overnight" || date < addDays(today, -1) || date > addDays(today, 1)) return;
+  if (!reg || !leg.inb || leg.inb === "Overnight" || !nearToday(date)) return;
   const token = (inboundToken = {});
   const poll = async () => {
     if (document.hidden) return;
     try {
-      const r = await fetch(`${POS_URL}${POS_URL.includes("?") ? "&" : "?"}reg=${encodeURIComponent(reg)}`, { signal: AbortSignal.timeout(8000) });
+      const r = await fetch(posUrl(`reg=${encodeURIComponent(reg)}`), { signal: AbortSignal.timeout(8000) });
       const j = await r.json();
       if (token !== inboundToken) return;
       const state = renderInbound(leg, date, j);
