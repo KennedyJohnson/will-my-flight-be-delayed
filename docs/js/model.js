@@ -21,11 +21,9 @@ export class DelayModel {
   predict(row) {
     const x = this.features.map((f) => (row[f] == null ? NaN : row[f]));
     const contrib = new Float64Array(x.length);
-    let bias = 0;
     let score = 0;
     for (const nodes of this.trees) {
       let i = 0;
-      bias += nodes[0][6];
       while (nodes[i][0] !== -1) {
         const n = nodes[i];
         const next = goesLeft(n, x[n[0]]) ? n[4] : n[5];
@@ -35,10 +33,9 @@ export class DelayModel {
       score += nodes[i][6];
     }
     const p = 1 / (1 + Math.exp(-score));
-    const baseP = 1 / (1 + Math.exp(-bias));
     const contributions = this.features
-      .map((f, k) => ({ feature: f, value: x[k], logit: contrib[k] }))
+      .map((f, k) => ({ feature: f, logit: contrib[k] }))
       .filter((c) => Math.abs(c.logit) > 1e-6);
-    return { p, baseP, contributions };
+    return { p, contributions };
   }
 }
