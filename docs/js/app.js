@@ -469,7 +469,11 @@ async function showLeg(parsed, operator, leg, date, notOnDate) {
   for (const [side, wx] of [["o", oWx], ["d", dWx]]) {
     for (const k of [...WX_VARS, "precipitation_day", "snowfall_day"]) row[`${side}_${k}`] = wx ? wx[k] : null;
   }
-  const res = await predict(row);
+  const res = await predict(row).catch((err) => {
+    // The model is a separate download from the schedule data, so say what actually failed.
+    if (isCurrent()) showError("Couldn't load the delay model. Check your connection and try again.");
+    throw err;
+  });
 
   $("result").hidden = false;
   renderHeader(parsed, operator, leg);

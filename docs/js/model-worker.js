@@ -5,11 +5,12 @@
 import { DelayModel } from './model.js';
 
 let ready = null;
+// A failed load is retried by the next lookup, so the rejected promise isn't cached.
 const getModel = () => (ready ??= (async () => {
   const res = await fetch(new URL('../data/model.json', import.meta.url));
   if (!res.ok) throw new Error('model.json unavailable');
   return new DelayModel(await res.json());
-})());
+})().catch((err) => { ready = null; throw err; }));
 
 // Start loading as soon as the worker is created, so a lookup usually finds it ready.
 getModel().catch(() => {});
