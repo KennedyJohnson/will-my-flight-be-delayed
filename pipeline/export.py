@@ -36,13 +36,17 @@ def flatten(node, out):
     i = len(out)
     out.append(None)
     if "leaf_index" in node:
-        out[i] = [-1, 0, 0, 0, 0, 0, r(node["leaf_value"], 6)]
+        out[i] = [-1, 0, 0, 0, 0, 0, r(node["leaf_value"], 5)]
         return i
     left = flatten(node["left_child"], out)
     right = flatten(node["right_child"], out)
     mt = {"None": 0, "Zero": 1, "NaN": 2}[node["missing_type"]]
+    # internal_value feeds only the browser's per-feature contribution display
+    # (docs/js/model.js), never the prediction, so 3 decimals is plenty and keeps
+    # model.json ~15% smaller. Thresholds keep full precision: branch decisions
+    # have to match the Python model exactly.
     out[i] = [node["split_feature"], r(node["threshold"], 6), int(node["default_left"]), mt, left, right,
-              r(node["internal_value"], 6)]
+              r(node["internal_value"], 3)]
     return i
 
 

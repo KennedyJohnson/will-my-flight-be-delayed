@@ -1,5 +1,3 @@
-import { DelayModel } from "./model.js";
-
 // Escape text from live feeds before it goes into HTML
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -69,14 +67,35 @@ const cache = {};
 // A network error isn't cached, so the next lookup retries it (a missing file, HTTP 404, is cached as null)
 const getJSON = (url) => (cache[url] ??= fetch(url).then((r) => (r.ok ? r.json() : null))
   .catch((err) => { delete cache[url]; throw err; }));
-// The model loads in the background; a failed load is retried on the next lookup
-let modelLoad;
-const loadModel = () => (modelLoad ??= getJSON("data/model.json").then((m) => {
-  if (!m) throw new Error("model.json unavailable");
-  return (model = new DelayModel(m));
+// The model runs in a worker (model-worker.js): it is 24MB of JSON and parsing it on the main
+// thread stalled input for seconds on a phone. A failed load is retried on the next lookup.
+let modelWorker, modelLoad, nextRequest = 1;
+const pendingPredictions = new Map();
+const loadModel = () => (modelLoad ??= Promise.resolve().then(() => {
+  modelWorker = new Worker("js/model-worker.js", { type: "module" });
+  modelWorker.onmessage = ({ data }) => {
+    const waiting = pendingPredictions.get(data.id);
+    if (!waiting) return;
+    pendingPredictions.delete(data.id);
+    if (data.error) waiting.reject(new Error(data.error));
+    else waiting.resolve(data.result);
+  };
+  modelWorker.onerror = (err) => {
+    modelLoad = undefined; // let the next lookup spawn a fresh worker
+    for (const waiting of pendingPredictions.values()) waiting.reject(err);
+    pendingPredictions.clear();
+  };
+  return true;
 }).catch((err) => { modelLoad = undefined; throw err; }));
 
-let model, stats, airports, carriers, metrics, map, mapLayers = [];
+// Returns the worker's { p, contributions } for one feature row.
+const predict = (row) => loadModel().then(() => new Promise((resolve, reject) => {
+  const id = nextRequest++;
+  pendingPredictions.set(id, { resolve, reject });
+  modelWorker.postMessage({ id, row });
+}));
+
+let stats, airports, carriers, metrics, map, mapLayers = [];
 // Cloudflare Worker (worker/) that returns a flight number's scheduled route on a date from a live
 // schedule API. If it fails, lookups use only the BTS schedules, which lag ~2 months.
 const LIVE_URL = "https://will-my-flight-be-delayed.ken-j.workers.dev/";
@@ -127,7 +146,11 @@ async function init() {
     .map((c) => `<option value="${c}">${carriers[c]?.name ?? c}</option>`).join("");
   $("airport-list").innerHTML = Object.entries(airports).sort((a, b) => b[1].flights - a[1].flights)
     .map(([code, a]) => `<option value="${code} · ${a.city ?? ""}${a.region ? ", " + a.region : ""}"></option>`).join("");
-  loadModel().catch((err) => console.error(err));
+  // model.json is ~4.6 MB compressed, so it is fetched on the first sign that the visitor will
+  // predict something (tapping into a search field) instead of on page load. Anyone who only
+  // reads the page skips the download; a shared link that runs a prediction loads it straight away.
+  const prefetchModel = () => loadModel().catch((err) => console.error(err));
+  for (const form of [$("search"), $("route-search")]) form.addEventListener("focusin", prefetchModel, { once: true });
 
   const q = new URLSearchParams(location.search);
   if (q.get("flight")) {
@@ -420,7 +443,6 @@ async function showLeg(parsed, operator, leg, date, notOnDate) {
   const isCurrent = newView();
   const [oHourly, dHourly] = await Promise.all([fetchWeather(leg.o, date), fetchWeather(leg.d, arrDate)]);
   const oWx = wxAt(oHourly, depHour), dWx = wxAt(dHourly, arrHour);
-  await loadModel(); // throws if it can't load, so the caller shows an error instead of waiting forever
   if (!isCurrent()) return; // another flight, leg or search was picked while this one loaded
 
   const d = parseDate(date);
@@ -447,7 +469,11 @@ async function showLeg(parsed, operator, leg, date, notOnDate) {
   for (const [side, wx] of [["o", oWx], ["d", dWx]]) {
     for (const k of [...WX_VARS, "precipitation_day", "snowfall_day"]) row[`${side}_${k}`] = wx ? wx[k] : null;
   }
-  const res = model.predict(row);
+  const res = await predict(row).catch((err) => {
+    // The model is a separate download from the schedule data, so say what actually failed.
+    if (isCurrent()) showError("Couldn't load the delay model. Check your connection and try again.");
+    throw err;
+  });
 
   $("result").hidden = false;
   renderHeader(parsed, operator, leg);
