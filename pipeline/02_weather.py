@@ -15,6 +15,8 @@ from pathlib import Path
 import pandas as pd
 import requests
 
+import validate
+
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "raw"
 FORECAST = "--forecast" in sys.argv
@@ -31,6 +33,7 @@ start, end = flights["date"].min().date(), flights["date"].max().date()
 codes = set(flights["origin"].astype(str)) | set(flights["dest"].astype(str))
 
 ap = pd.read_csv(RAW / "airports.csv", usecols=["iata_code", "latitude_deg", "longitude_deg", "type"])
+validate.check_airports(ap)
 ap = ap[ap["iata_code"].isin(codes)].sort_values("type").drop_duplicates("iata_code").set_index("iata_code")
 print(len(codes), "airports;", len(codes - set(ap.index)), "missing coords")
 
@@ -81,6 +84,7 @@ for code, row in ap.iterrows():
             raise
         break
     h = pd.DataFrame(hourly)
+    validate.check_weather(h, code)
     h["time"] = pd.to_datetime(h["time"])
     if old is not None:
         h = pd.concat([old, h], ignore_index=True)

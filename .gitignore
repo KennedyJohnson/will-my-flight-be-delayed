@@ -1,3 +1,4 @@
 raw/
 __pycache__/
 *.pyc
+docs/data.new/

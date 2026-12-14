@@ -96,7 +96,7 @@ const predict = (row) => loadModel().then(() => new Promise((resolve, reject) =>
   modelWorker.postMessage({ id, row });
 }));
 
-let stats, airports, carriers, metrics, map, mapLayers = [];
+let stats, airports, carriers, metrics, stamp, map, mapLayers = [];
 // Cloudflare Worker (worker/) that returns a flight number's scheduled route on a date from a live
 // schedule API. If it fails, lookups use only the BTS schedules, which lag ~2 months.
 const LIVE_URL = "https://will-my-flight-be-delayed.ken-j.workers.dev/";
@@ -141,6 +141,8 @@ async function init() {
     console.error(err);
     return showError("Couldn't load the flight data. Please refresh the page.");
   }
+  // Optional: when the data was last published, shown with a model that fails to load.
+  getJSON("data/last_updated.json").then((s) => { stamp = s; }).catch(() => {});
   renderAbout();
   const brands = Object.keys(PARTNERS).filter((c) => carriers[c] || PARTNERS[c].some((p) => carriers[p]));
   $("airline").innerHTML = `<option value="">Any airline</option>` + brands.concat(Object.keys(carriers).filter((c) => !brands.includes(c) && !Object.values(PARTNERS).flat().includes(c)))
@@ -471,8 +473,10 @@ async function showLeg(parsed, operator, leg, date, notOnDate) {
     for (const k of [...WX_VARS, "precipitation_day", "snowfall_day"]) row[`${side}_${k}`] = wx ? wx[k] : null;
   }
   const res = await predict(row).catch((err) => {
-    // The model is a separate download from the schedule data, so say what actually failed.
-    if (isCurrent()) showError("Couldn't load the delay model. Check your connection and try again.");
+    // The model is a separate download from the schedule data, so say what actually failed, when the
+    // data was last updated, and that a reload retries (a failed worker/fetch is not cached).
+    const when = stamp?.updated ? ` Last data update: ${stamp.updated.slice(0, 10)}.` : "";
+    if (isCurrent()) showError(`Couldn't load the delay model. Check your connection and reload to retry.${when}`);
     throw err;
   });
 

@@ -1,0 +1,38 @@
+name: CI
+
+# Runs on every change and weekly with no new data, so a dependency break or a source-schema change
+# (BTS, Open-Meteo, OurAirports) is caught without waiting for the monthly retrain.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 8 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+          cache: pip
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: pip install -r requirements.lock.txt
+      - run: python -m py_compile pipeline/*.py scripts/*.py
+      - name: Browser JS syntax
+        run: for f in docs/js/*.js worker/src/index.js; do node --check "$f"; done
+      - name: Calibration and browser/Python parity
+        run: python pipeline/test_calibration.py
+      - name: Schema checks (inputs, exported model and site data)
+        run: python pipeline/test_validate.py
+      - name: Check the committed site data
+        run: python pipeline/validate.py docs/data
+      - name: README table matches the metrics
+        run: python scripts/check_docs.py

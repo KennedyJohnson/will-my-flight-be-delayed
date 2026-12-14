@@ -1,5 +1,6 @@
 """Export the trained model and lookup tables as static JSON for the GitHub Pages site."""
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -9,15 +10,20 @@ import pandas as pd
 
 import features as F
 import modelbin
+import validate
+from atomic import publish
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW, DOCS, REPORT = ROOT / "raw", ROOT / "docs", ROOT / "report"
 DATA = DOCS / "data"
-(DATA / "flights").mkdir(parents=True, exist_ok=True)
-SCHEDULE_WEEKS = 8
-import os
+# Everything is written to a staging directory and only swapped into docs/data after validate.check_export
+# passes, so a failed export (new BTS field, broken tree file) leaves the last good site serving.
+STAGE = DOCS / "data.new"
 if os.environ.get("SMOKE"):
     RAW = REPORT = RAW / "smoke"
+SCHEDULE_WEEKS = 8
+shutil.rmtree(STAGE, ignore_errors=True)
+(STAGE / "flights").mkdir(parents=True)
 
 CARRIERS = {"AA": "American Airlines", "AS": "Alaska Airlines", "B6": "JetBlue", "DL": "Delta Air Lines",
             "F9": "Frontier Airlines", "G4": "Allegiant Air", "HA": "Hawaiian Airlines", "NK": "Spirit Airlines",
@@ -62,8 +68,8 @@ metrics = json.loads((REPORT / "metrics.json").read_text())
 model = {"features": dump["feature_names"], "trees": trees}
 if metrics.get("calibration_map"):  # monotone map applied after the sigmoid (pipeline/calibration.py)
     model["calibration"] = metrics["calibration_map"]
-modelbin.write(model, DATA / "model.bin")  # what the site loads; model.json below is the fallback
-(DATA / "model.json").write_text(json.dumps(model, separators=(",", ":")))
+modelbin.write(model, STAGE / "model.bin")  # what the site loads; model.json below is the fallback
+(STAGE / "model.json").write_text(json.dumps(model, separators=(",", ":")))
 
 # ---------- Stats tables used as model inputs ----------
 df = pd.read_parquet(RAW / "features_base.parquet",
@@ -83,7 +89,7 @@ tables = {name: keyed(stats[name]) for name in F.TE_KEYS if name != "flight_rate
 tables["origin_hour_volume"] = keyed(df.groupby(["origin", "dep_hour"], observed=True)["origin_hour_volume"].first(), "|")
 tables["dest_hour_volume"] = keyed(df.groupby(["dest", "arr_hour"], observed=True)["dest_hour_volume"].first(), "|")
 tables["prior"] = r(prior)
-(DATA / "stats.json").write_text(json.dumps(tables, separators=(",", ":")))
+(STAGE / "stats.json").write_text(json.dumps(tables, separators=(",", ":")))
 
 # ---------- Flight schedule lookup (one file per operating carrier) ----------
 last = df["date"].max()
@@ -120,7 +126,7 @@ for carrier, part in sched.groupby("carrier", observed=True):
             "turn": r(row.turn, 0), "ac": row.ac, "age": r(row.age, 1), "seats": r(row.seats, 0), "inb": row.inb,
             "fr": r(row.flight_rate), "hn": int(row.hn), "hr": r(row.hrate), "ad": r(row.avgdel, 0),
             "cx": r(row.canc)})
-    (DATA / "flights" / f"{carrier}.json").write_text(json.dumps(out, separators=(",", ":")))
+    (STAGE / "flights" / f"{carrier}.json").write_text(json.dumps(out, separators=(",", ":")))
 
 # ---------- Airports & carriers ----------
 codes = set(df["origin"].astype(str)) | set(df["dest"].astype(str))
@@ -132,15 +138,23 @@ airports = {a.iata_code: {"name": a.name, "city": a.municipality, "region": str(
                           "lat": r(a.latitude_deg), "lon": r(a.longitude_deg),
                           "rate": tables["origin_rate"].get(a.iata_code), "flights": int(vol.get(a.iata_code, 0))}
             for a in ap.itertuples()}
-(DATA / "airports.json").write_text(json.dumps(airports, separators=(",", ":")))
+(STAGE / "airports.json").write_text(json.dumps(airports, separators=(",", ":")))
 
 carriers = {c: {"name": CARRIERS.get(c, c), "rate": tables["carrier_rate"].get(c),
                 "flights": int((df["carrier"] == c).sum())} for c in sorted(df["carrier"].astype(str).unique())}
-(DATA / "carriers.json").write_text(json.dumps(carriers, separators=(",", ":")))
+(STAGE / "carriers.json").write_text(json.dumps(carriers, separators=(",", ":")))
 
 # ---------- Model report ----------
 metrics["schedule_through"] = str(last.date())
-(DATA / "metrics.json").write_text(json.dumps(metrics, separators=(",", ":")))
+(STAGE / "metrics.json").write_text(json.dumps(metrics, separators=(",", ":")))
 for png in ["shap_beeswarm.png", "shap_bar.png"]:
     shutil.copy(REPORT / png, DOCS / "img" / png) if (DOCS / "img").exists() else None
+
+# ---------- Publish ----------
+# Keep optional files the workflow writes separately (last_updated.json is stamped at commit time).
+for name in ("last_updated.json", "scorecard.json"):
+    if (DATA / name).exists() and not (STAGE / name).exists():
+        shutil.copy(DATA / name, STAGE / name)
+print(validate.check_export(STAGE))
+print("published", len(publish(STAGE, DATA)), "entries to docs/data")
 print("exported", len(trees), "trees;", len(sched), "scheduled flight legs")
