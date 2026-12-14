@@ -10,7 +10,7 @@ Full-quality video: [media/demo.mp4](media/demo.mp4).
 
 ## How it works
 
-- **Data:** 7.0M flights from the BTS Reporting Carrier On-Time Performance data (Aug 2025 – Jul 2026), hourly forecast weather at each airport from Open-Meteo's Historical Forecast API (what the forecast said at the time, matching what the site shows), and aircraft type/age from the FAA registry.
+- **Data:** 14M flights from the BTS Reporting Carrier On-Time Performance data (Oct 2024 – Sep 2026, 24 months), hourly forecast weather at each airport from Open-Meteo's Historical Forecast API (what the forecast said at the time, matching what the site shows), and aircraft type/age from the FAA registry.
 - **Features:** historical delay rates for the airline, airports, route, flight number, aircraft type and inbound airport; time of day, day of week, month, days to a major holiday; airport congestion; the plane's leg of the day and turnaround; regional vs mainline; weather at both ends.
 - **Model:** LightGBM, with weather withheld from 15% of training rows so it still works beyond the 16-day forecast window. SHAP drops features that don't help. A monotone calibration map fitted on the validation window ships with the trees, so the percentages shown match the rate flights actually saw. The deployed model is refit on all 24 months and runs entirely in the browser (`docs/js/model.js`).
 - **Live scorecard:** when BTS releases a new month, [`pipeline/scorecard.py`](pipeline/scorecard.py) scores the model the site was actually serving on flights it never saw ([`docs/data/scorecard.json`](docs/data/scorecard.json), shown under "How it works" on the site).
