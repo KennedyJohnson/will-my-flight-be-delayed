@@ -44,7 +44,7 @@ cd pipeline && export WX_SRC=weather_fc && python scorecard.py && python train.p
 - **Model:** LightGBM gradient-boosted trees — Ke et al., *LightGBM: A Highly Efficient Gradient Boosting Decision Tree*, NeurIPS 2017 ([paper](https://papers.nips.cc/paper_files/paper/2017/hash/6449f44a102fde848669bdd9eb6b76fa-Abstract.html)).
 - **Feature selection:** SHAP — Lundberg & Lee, *A Unified Approach to Interpreting Model Predictions*, NeurIPS 2017 ([arXiv:1705.07874](https://arxiv.org/abs/1705.07874)), via `shap.TreeExplainer` in [pipeline/train.py](pipeline/train.py).
 - **Calibration:** the map is fitted by weighted pool-adjacent-violators on holdout predictions ([pipeline/calibration.py](pipeline/calibration.py)) — isotonic regression, the PAVA algorithm from Barlow, Bartholomew, Bremner & Brunk, *Statistical Inference under Order Restrictions* (1972). It is hand-written there, not scikit-learn's `IsotonicRegression`.
-- **Libraries:** pandas, LightGBM, shap, scikit-learn, matplotlib for training; plain JavaScript and Leaflet in the browser.
+- **Libraries:** pandas, LightGBM, shap, scikit-learn, matplotlib for training; plain JavaScript, Leaflet and MapLibre GL in the browser (MapLibre is fetched lazily for the OpenFreeMap basemap).
 
 **Similar tools:** [FlightAware](https://www.flightaware.com/live/airport/delays) and [FlightStats](https://www.flightstats.com/v2/) airport delay statistics, and [Flighty](https://flighty.com/) for live status and alerts. Those report how flights are running now or how an airport has been doing; this predicts one flight number's chance of being late, from a model that runs in the browser.
 
@@ -56,5 +56,10 @@ cd pipeline && export WX_SRC=weather_fc && python scorecard.py && python train.p
 | [Open-Meteo Historical Forecast API](https://open-meteo.com/) ([CC BY 4.0](https://open-meteo.com/en/license)) | Hourly weather at both airports, as forecast at the time |
 | [FAA Releasable Aircraft Database](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download) | Aircraft type, age and size |
 | [OurAirports](https://ourairports.com/data/) (public domain) | Airport coordinates (for weather), names, cities and regions |
+| [adsb.fi](https://adsb.fi) open data ([personal, non-commercial use](https://github.com/adsbfi/opendata)) | Live aircraft positions, plus the aircraft model and operator shown under the map |
+| [adsb.lol](https://adsb.lol) ([ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)) | Fallback for live positions when adsb.fi has no coverage |
+| [OpenFreeMap](https://openfreemap.org/) with [OpenMapTiles](https://openmaptiles.org/) and [OpenStreetMap](https://www.openstreetmap.org/copyright) | Map tiles (vector, no API key), drawn by MapLibre GL |
+
+The live-position feeds are read through [flight-position](https://github.com/KennedyJohnson/flight-position), a small Vercel function, because the feeds don't allow browser or Cloudflare Worker requests. The FAA National Airspace System status feed (the public airport-status page) supplies the alerts board.
 
 Code: MIT.
