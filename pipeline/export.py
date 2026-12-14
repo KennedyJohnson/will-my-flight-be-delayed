@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 import features as F
+import modelbin
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW, DOCS, REPORT = ROOT / "raw", ROOT / "docs", ROOT / "report"
@@ -61,6 +62,7 @@ metrics = json.loads((REPORT / "metrics.json").read_text())
 model = {"features": dump["feature_names"], "trees": trees}
 if metrics.get("calibration_map"):  # monotone map applied after the sigmoid (pipeline/calibration.py)
     model["calibration"] = metrics["calibration_map"]
+modelbin.write(model, DATA / "model.bin")  # what the site loads; model.json below is the fallback
 (DATA / "model.json").write_text(json.dumps(model, separators=(",", ":")))
 
 # ---------- Stats tables used as model inputs ----------

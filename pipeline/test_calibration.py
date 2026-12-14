@@ -12,6 +12,7 @@ import numpy as np
 from sklearn.metrics import roc_auc_score
 
 import calibration as C
+import modelbin
 from scorecard import TreeModel
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -79,12 +80,54 @@ def test_json_round_trip():
     assert np.allclose(C.apply(json.loads(json.dumps(table)), p), C.apply(table, p))
 
 
+# ---- binary model (docs/data/model.bin): same trees, same predictions, fewer bytes ----
+def test_modelbin_round_trip():
+    dump = tree_dump()
+    back = modelbin.decode(modelbin.encode(dump))
+    assert back["features"] == dump["features"]
+    assert back["calibration"] == dump["calibration"]
+    for original, packed in zip(dump["trees"], back["trees"]):
+        assert len(original) == len(packed)
+        for a, b in zip(original, packed):
+            if a[0] == -1:
+                assert a == b  # leaf values have to survive exactly
+            else:
+                assert a[:6] == b[:6]
+                assert abs(a[6] - b[6]) <= 5e-4  # internal values are display-only, 3 decimals
+
+
+def test_modelbin_rejects_non_preorder_tree():
+    bad = {"features": ["a"], "trees": [[[0, 1.0, 1, 0, 2, 1, 0.0], [-1, 0, 0, 0, 0, 0, 0.0], [-1, 0, 0, 0, 0, 0, 0.0]]]}
+    try:
+        modelbin.encode(bad)
+    except ValueError:
+        return
+    raise AssertionError("encode() accepted a tree whose left child isn't the next node")
+
+
+def test_published_model_sizes():
+    """The binary has to stay a clear win over the JSON it replaces."""
+    published = ROOT / "docs" / "data" / "model.json"
+    if not published.exists():
+        print("  skipped published model check: no docs/data/model.json")
+        return
+    binary = published.with_suffix(".bin")
+    model = json.loads(published.read_text())
+    assert binary.exists(), "docs/data/model.bin is missing: run pipeline/export.py"
+    packed = modelbin.decode(binary.read_bytes())
+    assert packed["features"] == model["features"]
+    assert len(packed["trees"]) == len(model["trees"])
+    assert binary.stat().st_size < published.stat().st_size / 2, (binary.stat().st_size, published.stat().st_size)
+    assert packed["calibration"] == model.get("calibration")
+
+
 # ---- browser port parity: same trees, same calibration, same probabilities ----
 def tree_dump(with_calibration=True):
     leaf = lambda v: [-1, 0, 0, 0, 0, 0, v]  # noqa: E731
-    t1 = [[0, 0.5, 1, 2, 1, 2, 0.1], [1, 0.3, 0, 0, 3, 4, -0.2], leaf(0.4), leaf(0.05), leaf(-0.3)]
+    # preorder: a node's left child is the next one, so the binary format can drop the left pointer
+    t1 = [[0, 0.5, 1, 2, 1, 4, 0.1], [1, 0.3, 0, 0, 2, 3, -0.2], leaf(0.4), leaf(0.05), leaf(-0.3)]
     t2 = [[1, 0.0, 0, 1, 1, 2, 0.0], leaf(0.2), leaf(-0.15)]  # missing-value split (missing type: zero)
-    t3 = [leaf(0.25)]
+    t3 = [leaf(0.25)]  # a tree that never split
     dump = {"features": ["a", "b"], "trees": [t1, t2, t3]}
     if with_calibration:
         dump["calibration"] = [[0.05, 0.06], [0.2, 0.24], [0.5, 0.58], [0.85, 0.78]]
@@ -118,6 +161,45 @@ def test_browser_matches_python():
         assert np.max(np.abs(js - py)) < 1e-9, np.max(np.abs(js - py))
         if with_cal:  # the calibration actually changed the probabilities
             assert not np.allclose(py, TreeModel({**dump, "calibration": None}).predict(X))
+
+
+def test_binary_model_matches_json():
+    """model.bin has to predict exactly what model.json does, on the real published trees."""
+    node = shutil.which("node")
+    published = ROOT / "docs" / "data" / "model.json"
+    binary = published.with_suffix(".bin")
+    if not node or not published.exists() or not binary.exists():
+        print("  skipped binary parity: no node or no published model")
+        return
+    dump = json.loads(published.read_text())
+    rows = [{f: (None if rng.random() < 0.1 else float(rng.standard_normal() * 40)) for f in dump["features"]}
+            for _ in range(150)]
+    rows += [{f: None for f in dump["features"]}, {f: 0.0 for f in dump["features"]}]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        shutil.copy(ROOT / "docs/js/model.js", tmp / "model.mjs")
+        shutil.copy(published, tmp / "model.json")
+        shutil.copy(binary, tmp / "model.bin")
+        (tmp / "run.mjs").write_text(
+            "import { DelayModel } from './model.mjs';\n"
+            "import { readFileSync } from 'node:fs';\n"
+            "const rows = JSON.parse(readFileSync(new URL('./rows.json', import.meta.url), 'utf8'));\n"
+            "const json = new DelayModel(JSON.parse(readFileSync(new URL('./model.json', import.meta.url), 'utf8')));\n"
+            "const bin = DelayModel.fromBinary(readFileSync(new URL('./model.bin', import.meta.url)).buffer);\n"
+            "const walk = new Float64Array(json.features.length);\n"
+            "const bars = (x) => { walk.fill(0); for (const c of x.contributions) walk[json.features.indexOf(c.feature)] = c.logit; return [...walk]; };\n"
+            "const a = rows.map((r) => json.predict(r));\n"
+            "const b = rows.map((r) => bin.predict(r));\n"
+            "console.log(JSON.stringify({ p: a.map((x) => x.p), bp: b.map((x) => x.p),\n"
+            "  c: a.map(bars), bc: b.map(bars) }));\n")
+        (tmp / "rows.json").write_text(json.dumps(rows))
+        out = subprocess.run([node, "run.mjs"], cwd=tmp, check=True, capture_output=True, text=True)
+    res = json.loads(out.stdout)
+    assert np.max(np.abs(np.array(res["bp"]) - np.array(res["p"]))) == 0, "binary predictions differ from model.json"
+    # Internal values (the per-feature bars) are stored at the 3 decimals export.py writes them to;
+    # the published model.json still carries more, so a bar can move by that much.
+    moved = np.abs(np.array(res["bc"]) - np.array(res["c"]))
+    assert moved.max() < 0.05, ("contribution bars moved", moved.max())
 
 
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
