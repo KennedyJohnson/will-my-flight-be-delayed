@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
+import calibration as C
 import features as F
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +33,7 @@ class TreeModel:
 
     def __init__(self, dump):
         self.features = dump["features"]
+        self.calibration = dump.get("calibration")
         self.trees = [np.array([[np.nan if v is None else v for v in n] for n in t], dtype=np.float64)
                       for t in dump["trees"]]
 
@@ -54,7 +56,8 @@ class TreeModel:
                 node[r] = np.where(go_left, left[n], right[n])
                 live = feat[node] != -1
             score += val[node]
-        return 1 / (1 + np.exp(-score))
+        p = 1 / (1 + np.exp(-score))
+        return C.apply(self.calibration, p) if self.calibration else p
 
 
 def schedule_table() -> pd.DataFrame:
@@ -133,6 +136,9 @@ def main():
 
     model = TreeModel(json.loads((DATA / "model.json").read_text()))
     X = site_features(new, json.loads((DATA / "stats.json").read_text()))
+    missing = [f for f in model.features if f not in X.columns]
+    if missing:  # reindex would silently score these as missing values
+        print("WARNING: the published model expects features this file doesn't build:", *missing)
     X = X.reindex(columns=model.features).astype(float)
     new["p"] = model.predict(X.to_numpy())
 
