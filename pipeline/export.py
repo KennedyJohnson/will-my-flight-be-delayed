@@ -57,8 +57,11 @@ for t in dump["tree_info"]:
     nodes = []
     flatten(t["tree_structure"], nodes)
     trees.append(nodes)
-(DATA / "model.json").write_text(json.dumps({"features": dump["feature_names"], "trees": trees},
-                                            separators=(",", ":")))
+metrics = json.loads((REPORT / "metrics.json").read_text())
+model = {"features": dump["feature_names"], "trees": trees}
+if metrics.get("calibration_map"):  # monotone map applied after the sigmoid (pipeline/calibration.py)
+    model["calibration"] = metrics["calibration_map"]
+(DATA / "model.json").write_text(json.dumps(model, separators=(",", ":")))
 
 # ---------- Stats tables used as model inputs ----------
 df = pd.read_parquet(RAW / "features_base.parquet",
@@ -134,7 +137,6 @@ carriers = {c: {"name": CARRIERS.get(c, c), "rate": tables["carrier_rate"].get(c
 (DATA / "carriers.json").write_text(json.dumps(carriers, separators=(",", ":")))
 
 # ---------- Model report ----------
-metrics = json.loads((REPORT / "metrics.json").read_text())
 metrics["schedule_through"] = str(last.date())
 (DATA / "metrics.json").write_text(json.dumps(metrics, separators=(",", ":")))
 for png in ["shap_beeswarm.png", "shap_bar.png"]:

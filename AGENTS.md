@@ -5,14 +5,14 @@ Static Pages site (`docs/`) giving P(arrival 15+ min late, or cancelled/diverted
 ## Commands
 - Setup: `cd ~/Documents/Github/will-my-flight-be-delayed && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` (Python 3.14 locally, 3.15 in CI)
 - Preview: `cd ~/Documents/Github/will-my-flight-be-delayed && python3 -m http.server 8000 -d docs`, look up a flight, then `mobile-check http://localhost:8000`
-- Tests: none. Quick checks: `.venv/bin/python -m py_compile pipeline/*.py` and `for f in docs/js/*.js; do node --check $f; done`.
+- Tests: `.venv/bin/python pipeline/test_calibration.py` (calibration map + browser/Python parity on model.json; the node part is skipped when node is missing). Quick checks: `.venv/bin/python -m py_compile pipeline/*.py` and `for f in docs/js/*.js; do node --check $f; done`.
 - Fast pipeline run: `cd pipeline && SMOKE=1 WX_SRC=weather_fc ../.venv/bin/python train.py` (needs `raw/`, ~1 GB from `00_download.py`/`01_load.py`/`02_weather.py --forecast`; skip for UI-only changes)
 - Deploy: push to main. Full retrain (2-4 h, lots of RAM) belongs to `retrain.yml`; don't run it unless asked.
 
 ## Rules
 - Pipeline order (from `pipeline/`, `WX_SRC=weather_fc`): `scorecard.py` BEFORE `train.py` (it scores the published model), then `check_metrics.py` (gate: fails if AUC drops >0.02), then `export.py`. See `retrain.yml`.
 - Committed by bots: `docs/data/**`, `report/**` (weekly `retrain.yml`). `git pull --rebase` first; regenerate, never hand-edit.
-- Edit together: `docs/js/model.js` ↔ the Python port in `pipeline/scorecard.py`; feature rules in `pipeline/features.py` (e.g. `holidays_for()`) ↔ browser copies in `docs/js/app.js`.
+- Edit together: `docs/js/model.js` ↔ the Python port in `pipeline/scorecard.py` (including the calibration map, `pipeline/calibration.py`); feature rules in `pipeline/features.py` (e.g. `holidays_for()`) ↔ browser copies in `docs/js/app.js`.
 - Bump `css/style.css?v=N` in `docs/index.html` when changing CSS.
 - External services the site calls: Cloudflare Worker in `worker/` (`LIVE_URL` in `app.js`; today's route via AeroDataBox, deployed by Cloudflare Workers Builds) and `flight-position` repo's Vercel API (`POS_API`, live position + FAA alerts). Site must still work if either fails.
 - Secrets: `RAPIDAPI_KEY` is a Cloudflare Worker secret (dashboard only). The pipeline needs no keys.

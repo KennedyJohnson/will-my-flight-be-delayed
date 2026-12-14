@@ -9,6 +9,7 @@ import pandas as pd
 import shap
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
+import calibration as C
 import features as F
 
 matplotlib.use("Agg")
@@ -91,17 +92,25 @@ if results["selected_features"]["logloss"] > results["all_features"]["logloss"] 
     selected, dropped, model_sel = F.FEATURES, [], model
 print("dropped", dropped, results)
 
-# Performance on flights without weather (what users see for dates >16 days out)
+# Holdout predictions, with and without weather (no weather = dates >16 days out)
+p_va = model_sel.predict(va[selected])
 va_nowx = va[selected].copy(); va_nowx[[c for c in WX_COLS if c in selected]] = np.nan
-results["selected_no_weather"] = metrics(y, model_sel.predict(va_nowx))
+p_nowx = model_sel.predict(va_nowx)
+results["selected_no_weather"] = metrics(y, p_nowx)
+
+# Monotone recalibration. `model_sel` never saw the validation months, so its predictions there are
+# an honest holdout for the map; the deployed model is `final` (fit on every month), which follows
+# the same recipe closely enough for the map to transfer. See pipeline/calibration.py.
+cal_map = C.fit(y, p_va)
+results["selected_calibrated_in_sample"] = metrics(y, C.apply(cal_map, p_va))
+results["selected_no_weather_calibrated_in_sample"] = metrics(y, C.apply(cal_map, p_nowx))
 
 # Calibration table
-p = model_sel.predict(va[selected])
-bins = pd.cut(p, np.linspace(0, 1, 11))
-calib = pd.DataFrame({"p": p, "y": y}).groupby(bins, observed=True).agg(pred=("p", "mean"), actual=("y", "mean"), n=("y", "size"))
+bins = pd.cut(p_va, np.linspace(0, 1, 11))
+calib = pd.DataFrame({"p": p_va, "y": y}).groupby(bins, observed=True).agg(pred=("p", "mean"), actual=("y", "mean"), n=("y", "size"))
 results["calibration"] = calib.round(4).reset_index(drop=True).to_dict("records")
 # Overall bias per validation month: mean predicted vs actual delay rate
-bias = pd.DataFrame({"p": p, "y": y, "m": va["date"].dt.strftime("%Y-%m").values}).groupby("m").agg(
+bias = pd.DataFrame({"p": p_va, "y": y, "m": va["date"].dt.strftime("%Y-%m").values}).groupby("m").agg(
     mean_pred=("p", "mean"), actual_rate=("y", "mean"), n=("y", "size"))
 results["bias_by_month"] = bias.round(4).reset_index().to_dict("records")
 
@@ -115,6 +124,7 @@ final.save_model(str(RAW / "model.txt"))
 
 sv_imp = imp.reindex(selected).sort_values(ascending=False)
 summary = dict(results=results, features=selected, dropped=dropped, best_iter=best_iter, prior=prior_all,
+               calibration_map=cal_map,
                shap_importance=sv_imp.round(5).to_dict(),
                train_period=[str(df["date"].min().date()), str(df["date"].max().date())],
                n_flights=len(df), validation_period=[str(SPLIT.date()), str(va["date"].max().date())])
