@@ -147,8 +147,8 @@ async function init() {
     .map((c) => `<option value="${c}">${carriers[c]?.name ?? c}</option>`).join("");
   $("airport-list").innerHTML = Object.entries(airports).sort((a, b) => b[1].flights - a[1].flights)
     .map(([code, a]) => `<option value="${code} · ${a.city ?? ""}${a.region ? ", " + a.region : ""}"></option>`).join("");
-  // model.json is ~4.6 MB compressed, so it is fetched on the first sign that the visitor will
-  // predict something (tapping into a search field) instead of on page load. Anyone who only
+  // The model is a separate ~2.9 MB download, so it is fetched on the first sign that the visitor
+  // will predict something (tapping into a search field) instead of on page load. Anyone who only
   // reads the page skips the download; a shared link that runs a prediction loads it straight away.
   const prefetchModel = () => loadModel().catch((err) => console.error(err));
   for (const form of [$("search"), $("route-search")]) form.addEventListener("focusin", prefetchModel, { once: true });
