@@ -15,15 +15,15 @@ Full-quality video: [media/demo.mp4](media/demo.mp4).
 - **Model:** LightGBM, with weather withheld from 15% of training rows so it still works beyond the 16-day forecast window. SHAP drops features that don't help. A monotone calibration map fitted on the validation window ships with the trees, so the percentages shown match the rate flights actually saw. The deployed model is refit on all 24 months and runs entirely in the browser (`docs/js/model.js`).
 - **Live scorecard:** when BTS releases a new month, [`pipeline/scorecard.py`](pipeline/scorecard.py) scores the model the site was actually serving on flights it never saw ([`docs/data/scorecard.json`](docs/data/scorecard.json), shown under "How it works" on the site).
 
-Evaluation (trained through May 2026, tested on Jun–Jul 2026):
+Evaluation (trained through July 2026, tested on Aug–Sep 2026):
 
 | Predictor | AUC | Brier |
 |---|---|---|
-| National average | 0.500 | 0.209 |
-| Airline's historical rate | 0.556 | 0.208 |
-| Flight number's historical rate | 0.618 | 0.203 |
-| Model, no weather | 0.691 | 0.194 |
-| **Model, with weather** | **0.731** | **0.182** |
+| National average | 0.500 | 0.195 |
+| Airline's historical rate | 0.547 | 0.194 |
+| Flight number's historical rate | 0.624 | 0.187 |
+| Model, no weather | 0.696 | 0.178 |
+| **Model, with weather** | **0.740** | **0.167** |
 
 ![SHAP importance](docs/img/shap_bar.png)
 

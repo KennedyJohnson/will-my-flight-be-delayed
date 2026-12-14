@@ -12,7 +12,7 @@ Static Pages site (`docs/`) giving P(arrival 15+ min late, or cancelled/diverted
 ## Rules
 - Pipeline order (from `pipeline/`, `WX_SRC=weather_fc`): `scorecard.py` BEFORE `train.py` (it scores the published model), then `check_metrics.py` (gate: fails if AUC drops >0.02), then `export.py`. See `retrain.yml`.
 - Committed by bots: `docs/data/**`, `report/**` (weekly `retrain.yml`). `git pull --rebase` first; regenerate, never hand-edit.
-- Edit together: `docs/js/model.js` ↔ the Python port in `pipeline/scorecard.py` (including the calibration map, `pipeline/calibration.py`); feature rules in `pipeline/features.py` (e.g. `holidays_for()`) ↔ browser copies in `docs/js/app.js`.
+- Edit together: README evaluation table ← `report/metrics.json` (`python scripts/check_docs.py` fails on drift; CI runs it). `docs/js/model.js` ↔ the Python port in `pipeline/scorecard.py` (including the calibration map, `pipeline/calibration.py`); feature rules in `pipeline/features.py` (e.g. `holidays_for()`) ↔ browser copies in `docs/js/app.js`.
 - Bump `css/style.css?v=N` in `docs/index.html` when changing CSS.
 - External services the site calls: Cloudflare Worker in `worker/` (`LIVE_URL` in `app.js`; today's route via AeroDataBox, deployed by Cloudflare Workers Builds) and `flight-position` repo's Vercel API (`POS_API`, live position + FAA alerts). Site must still work if either fails.
 - Secrets: `RAPIDAPI_KEY` is a Cloudflare Worker secret (dashboard only). The pipeline needs no keys.
