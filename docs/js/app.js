@@ -640,15 +640,91 @@ const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v
 const PLANE_SVG = `<svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" stroke="#fff" stroke-width=".8" d="M12 2c.8 0 1.3.9 1.3 2v5.2l7.7 4.6v2l-7.7-2.3v4.8l2.2 1.7V22L12 21l-3.5 1v-1.9l2.2-1.7v-4.8L3 14.8v-2l7.7-4.6V4c0-1.1.5-2 1.3-2z"/></svg>`;
 let anim;
 
+// Basemap: OpenFreeMap vector tiles (free, no key, OSM-based) drawn by MapLibre. MapLibre is ~1 MB, so it is
+// fetched from the CDN only when the first map is drawn instead of holding up the page. Without WebGL, or if
+// that download fails, plain OpenStreetMap image tiles stand in so the route still has a background.
+const BASEMAP = {
+  style: "https://tiles.openfreemap.org/styles/dark",
+  attribution: '<a href="https://openfreemap.org/">© OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
+  css: ["https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css", "sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK"],
+  gl: ["https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.min.js", "sha384-ZpymoV7W2Hj9rUypXrYe9jQCLGGMQqKL3mI3qmsO2NblQ9q45jkWIcYqjX/WE8OL"],
+  leaflet: ["https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js", "sha384-tXYNKOHx4T02jMP7YYCtBxPIv1B5gaA5mcVPBzqMp6d7VzWzxJgI2aWF/nJLrQdS"],
+  osmTiles: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  osmAttribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
+};
+
+function hasWebGL() {
+  try {
+    const canvas = document.createElement("canvas");
+    return !!(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+function addScript([src, integrity]) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = src; s.async = true; s.crossOrigin = "anonymous"; s.integrity = integrity;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error(`Couldn't load ${src}`));
+    document.head.append(s);
+  });
+}
+
+// One download per visit, however many flights get looked up
+let mapLibreLoad;
+const loadMapLibre = () => (mapLibreLoad ??= (async () => {
+  if (!hasWebGL()) throw new Error("no WebGL");
+  const link = document.createElement("link");
+  link.rel = "stylesheet"; link.href = BASEMAP.css[0]; link.crossOrigin = "anonymous"; link.integrity = BASEMAP.css[1];
+  document.head.append(link);
+  await addScript(BASEMAP.gl);
+  await addScript(BASEMAP.leaflet); // needs the maplibre global from the line above
+})());
+
+function addBasemap() {
+  const raster = () => {
+    map.getContainer().classList.add("map-raster"); // darkens the light OSM tiles to match the page (style.css)
+    L.tileLayer(BASEMAP.osmTiles, { attribution: BASEMAP.osmAttribution, maxZoom: 12 }).addTo(map);
+  };
+  loadMapLibre().then(() => {
+    // attributionControl here is the plugin's, not Leaflet's: it feeds this exact string to the Leaflet control
+    const gl = L.maplibreGL({ style: BASEMAP.style, attributionControl: { customAttribution: BASEMAP.attribution } });
+    try {
+      gl.addTo(map);
+    } catch {
+      // A half-added layer keeps throwing from the map's move events, so unhook it before falling back
+      try { map.removeLayer(gl); } catch { /* already removed */ }
+      try { map.off(gl.getEvents(), gl); } catch { /* never bound */ }
+      delete map._layers[L.stamp(gl)];
+      raster();
+      return;
+    }
+    // The dark style is nearly black on black: lift the labels and road lines so the route has context to sit on
+    const glMap = gl.getMaplibreMap();
+    const restyle = () => {
+      for (const layer of glMap.getStyle().layers) {
+        if (/^(place|highway_name)_/.test(layer.id)) {
+          glMap.setPaintProperty(layer.id, "text-color", "rgba(176,184,196,0.9)");
+        } else if (layer.type === "line" && /^highway_(motorway|major|minor|path)(_casing|_inner)?$/.test(layer.id)) {
+          glMap.setPaintProperty(layer.id, "line-color", layer.id.endsWith("casing") ? "rgba(56,60,66,0.9)" : "rgba(132,140,152,0.55)");
+        } else if (layer.id === "road_pier") {
+          glMap.setPaintProperty(layer.id, "line-color", "rgba(96,102,112,0.6)");
+        }
+      }
+    };
+    if (glMap.isStyleLoaded()) restyle(); else glMap.once("style.load", restyle);
+  }).catch(raster);
+}
+
 function renderMap(leg) {
   const o = airports[leg.o], d = airports[leg.d];
   $("map").hidden = typeof L === "undefined"; // map library blocked or offline: skip the map, keep the forecast
   if (!o || !d || $("map").hidden) return;
   if (!map) {
     map = L.map("map", { zoomControl: false, attributionControl: true, worldCopyJump: true, scrollWheelZoom: false });
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
-      attribution: "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors", maxZoom: 12,
-    }).addTo(map);
+    addBasemap();
   }
   const accent = css("--accent");
   mapLayers.forEach((l) => l.remove());
