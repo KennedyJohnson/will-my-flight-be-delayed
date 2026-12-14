@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Chivo+Mono:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" crossorigin="anonymous" referrerpolicy="no-referrer">
-<link rel="stylesheet" href="css/style.css?v=14">
+<link rel="stylesheet" href="css/style.css?v=15">
 </head>
 <body>
 <main>
@@ -21,14 +21,14 @@
     <button type="button" class="btn" id="mode-route" role="tab">Airline &amp; route</button>
   </div>
   <form class="search" id="search" autocomplete="off">
-    <input id="flight" placeholder="Flight number, e.g. DL 1234" aria-label="Flight number" required>
+    <input id="flight" placeholder="e.g. DL 1234" aria-label="Flight number" required>
     <input id="date" type="date" aria-label="Travel date" required>
     <button class="btn primary" type="submit">Check</button>
   </form>
   <form class="search" id="route-search" autocomplete="off" hidden>
     <select id="airline" aria-label="Airline"></select>
-    <input id="from" list="airport-list" placeholder="From: city or code" aria-label="Departure airport" required>
-    <input id="to" list="airport-list" placeholder="To: city or code" aria-label="Arrival airport" required>
+    <input id="from" list="airport-list" placeholder="From: city/code" aria-label="Departure airport" required>
+    <input id="to" list="airport-list" placeholder="To: city/code" aria-label="Arrival airport" required>
     <input id="route-date" type="date" aria-label="Travel date" required>
     <button class="btn primary" type="submit">Find flights</button>
   </form>
@@ -44,16 +44,6 @@
     </div>
     <div class="legs" id="legs"></div>
 
-    <div class="card">
-      <div class="route">
-        <div><div class="code" id="o-code"></div><div class="city" id="o-city"></div><div class="wxline" id="o-wx"></div></div>
-        <div class="mid"><b id="flightno"></b><div class="path"></div><span id="carrier"></span></div>
-        <div class="right"><div class="code" id="d-code"></div><div class="city" id="d-city"></div><div class="wxline" id="d-wx"></div></div>
-      </div>
-      <div id="map"></div>
-      <p class="hint" id="live-note" hidden></p>
-    </div>
-
     <div class="route-check inbound" id="inbound" hidden><p id="inbound-text"></p></div>
     <div class="route-check faa" id="faa" hidden><p id="faa-text"></p></div>
     <div class="card">
@@ -63,6 +53,16 @@
       <div class="meter-scale"><span>0%</span><span id="avg-label"></span><span>100%</span></div>
       <p class="verdict" id="verdict"></p>
       <p class="small muted" id="verdict-note"></p>
+    </div>
+
+    <div class="card">
+      <div class="route">
+        <div><div class="code" id="o-code"></div><div class="city" id="o-city"></div><div class="wxline" id="o-wx"></div></div>
+        <div class="mid"><b id="flightno"></b><div class="path"></div><span id="carrier"></span></div>
+        <div class="right"><div class="code" id="d-code"></div><div class="city" id="d-city"></div><div class="wxline" id="d-wx"></div></div>
+      </div>
+      <div id="map"></div>
+      <p class="hint" id="live-note" hidden></p>
     </div>
 
     <div class="stats" id="stats"></div>
@@ -82,10 +82,17 @@
   </div>
 
   <section class="card alerts" id="alerts" hidden aria-live="polite">
-    <div class="alerts-head"><h3>FAA travel alerts right now</h3><span class="small muted" id="alerts-updated"></span></div>
-    <ul class="alerts-list" id="alerts-list"></ul>
-    <button type="button" class="btn alerts-more" id="alerts-more" hidden></button>
-    <p class="small muted alerts-note">Ground stops, ground delay programs, closures and delays from the FAA's <a href="https://nasstatus.faa.gov/">National Airspace System status</a>, refreshed every two minutes. These aren't in the model's estimate, so add them on top.</p>
+    <details id="alerts-details">
+      <summary class="alerts-head">
+        <span class="alerts-title">FAA travel alerts right now</span>
+        <span class="alerts-meta"><span id="alerts-status"></span><span class="small muted" id="alerts-updated"></span></span>
+      </summary>
+      <div class="alerts-body">
+        <ul class="alerts-list" id="alerts-list"></ul>
+        <button type="button" class="btn alerts-more" id="alerts-more" hidden></button>
+        <p class="small muted alerts-note">Ground stops, ground delay programs, closures, deicing and delays from the FAA's <a href="https://nasstatus.faa.gov/">National Airspace System status</a>, refreshed every two minutes. These aren't in the model's estimate, so add them on top.</p>
+      </div>
+    </details>
   </section>
 
   <section id="about">

@@ -767,9 +767,9 @@ function renderMap(leg) {
 
 // ---------- FAA alerts (relayed by the flight-position Vercel function; the FAA feed has no CORS headers) ----------
 // One nationwide fetch feeds both the alerts board under the search and the per-flight box above the verdict.
-const FAA_SEV = { closed: 0, "ground stop": 1, "ground delay program": 2, "airspace flow program": 3 }; // airport delays: 4
+const FAA_SEV = { closed: 0, "ground stop": 1, "ground delay program": 2, "airspace flow program": 3, deicing: 4 }; // airport delays: 4
 const FAA_LABEL = { closed: "Airport closed", "ground stop": "Ground stop", "ground delay program": "Ground delay",
-  "airspace flow program": "En-route hold", "arrival delay": "Arrival delays", "departure delay": "Departure delays" };
+  "airspace flow program": "En-route hold", "arrival delay": "Arrival delays", "departure delay": "Departure delays", deicing: "Deicing" };
 const FAA_SHOW = 6;
 let faaCache = null, faaMine = [], faaExpanded = false;
 
@@ -793,6 +793,17 @@ function faaTrend(d) {
   return d.trend === "increasing" ? ", and getting longer" : d.trend === "decreasing" ? ", but easing" : "";
 }
 
+function faaEnds(d) {
+  if (!d.ends || /expected to end/i.test(d.text ?? "")) return "";
+  const t = new Date(d.ends);
+  return Number.isFinite(t.getTime()) ? `, expected to end ${t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "";
+}
+
+function faaText(d) {
+  const prob = d.extend ? `, ${esc(d.extend)} chance of extension` : "";
+  return `${esc(d.text)}${faaTrend(d)}${faaEnds(d)}${prob}${d.reason ? ` (${esc(d.reason)})` : ""}`;
+}
+
 function faaUpdated(s) {
   const t = Date.parse((s ?? "").replace(/ GMT$/, "Z").replace(/^\w+ (\w+) (\d+) ([\d:]+) (\d+)Z$/, "$1 $2 $4 $3 GMT"));
   return Number.isFinite(t) ? `Updated ${new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "";
@@ -809,13 +820,17 @@ function renderAlerts(j) {
   $("alerts-list").innerHTML = list.length
     ? shown.map((d) => {
         return `<li class="sev-${FAA_SEV[d.kind] ?? 4}${mine(d) ? " mine" : ""}"><span class="kind">${esc(FAA_LABEL[d.kind] ?? d.kind)}</span>` +
-          `<span><b>${faaWhere(d)}</b>${mine(d) ? `<span class="yours">your flight</span>` : ""}: ${esc(d.text)}${faaTrend(d)}${d.reason ? ` (${esc(d.reason)})` : ""}.</span></li>`;
+          `<span><b>${faaWhere(d)}</b>${mine(d) ? `<span class="yours">your flight</span>` : ""}: ${faaText(d)}.</span></li>`;
       }).join("")
-    : `<li class="clear">No ground stops, ground delay programs or major airport delays reported by the FAA right now.</li>`;
+    : `<li class="clear">No ground stops, ground delay programs, deicing or major airport delays reported by the FAA right now.</li>`;
   const more = $("alerts-more");
   more.hidden = ordered.length <= FAA_SHOW;
   more.textContent = faaExpanded ? "Show fewer" : `Show all ${ordered.length}`;
   more.onclick = () => { faaExpanded = !faaExpanded; renderAlerts(j); };
+  const mineCount = ordered.filter(mine).length;
+  $("alerts-status").textContent = ordered.length
+    ? `${ordered.length} active${mineCount ? ` · ${mineCount} at your airports` : ""}`
+    : "No active alerts";
   $("alerts-updated").textContent = faaUpdated(j.updated);
   box.hidden = false;
 }
@@ -845,7 +860,7 @@ async function showFaa(leg, date) {
     const name = (c) => airports[c]?.city ?? c;
     const lines = hits.map((d) => {
       const where = `${esc(name(d.airport))} (${esc(d.airport)})`;
-      return `<b>${where}:</b> ${esc(d.text)}${faaTrend(d)}${d.reason ? ` (${esc(d.reason)})` : ""}.`;
+      return `<b>${where}:</b> ${faaText(d)}.`;
     });
     $("faa-text").innerHTML = `<b>FAA airport status right now</b><br>${lines.join("<br>")}<small>From the FAA's live airport status feed. This is today's situation at the airport and is not part of the model's estimate below.</small>`;
     box.hidden = false;
