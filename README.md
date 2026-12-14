@@ -39,8 +39,6 @@ python pipeline/00_download.py && python pipeline/01_load.py && python pipeline/
 cd pipeline && export WX_SRC=weather_fc && python scorecard.py && python train.py && python check_metrics.py && python export.py
 ```
 
-Data: BTS, Open-Meteo (CC BY 4.0), OurAirports, FAA registry. Code: MIT.
-
 ## Methods and sources
 
 - **Model:** LightGBM gradient-boosted trees — Ke et al., *LightGBM: A Highly Efficient Gradient Boosting Decision Tree*, NeurIPS 2017 ([paper](https://papers.nips.cc/paper_files/paper/2017/hash/6449f44a102fde848669bdd9eb6b76fa-Abstract.html)).
