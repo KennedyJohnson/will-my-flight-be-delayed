@@ -58,8 +58,9 @@ cd pipeline && export WX_SRC=weather_fc && python scorecard.py && python train.p
 | [OurAirports](https://ourairports.com/data/) (public domain) | Airport coordinates (for weather), names, cities and regions |
 | [adsb.fi](https://adsb.fi) open data ([personal, non-commercial use](https://github.com/adsbfi/opendata)) | Live aircraft positions, plus the aircraft model and operator shown under the map |
 | [adsb.lol](https://adsb.lol) ([ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)) | Fallback for live positions when adsb.fi has no coverage |
+| [FAA National Airspace System status](https://nasstatus.faa.gov/) | Live airport delays, ground stops, ground delay programs, closures and deicing, with expected end times and extension chances |
 | [OpenFreeMap](https://openfreemap.org/) with [OpenMapTiles](https://openmaptiles.org/) and [OpenStreetMap](https://www.openstreetmap.org/copyright) | Map tiles (vector, no API key), drawn by MapLibre GL |
 
-The live-position feeds are read through [flight-position](https://github.com/KennedyJohnson/flight-position), a small Vercel function, because the feeds don't allow browser or Cloudflare Worker requests. The FAA National Airspace System status feed (the public airport-status page) supplies the alerts board.
+The live-position feeds and FAA status feeds are read through [flight-position](https://github.com/KennedyJohnson/flight-position), a small Vercel function, because the feeds don't allow browser or Cloudflare Worker requests.
 
 Code: MIT.
