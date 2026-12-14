@@ -43,6 +43,7 @@ const WMO = {
   99: ["Thunderstorm + hail", "⛈️"],
 };
 const REGIONAL = new Set(["MQ", "OH", "OO", "YX", "9E", "QX", "ZW", "C5", "G7", "PT", "EV", "YV", "CP"]);
+const LIVE_WAITING = "Live position shows here once the flight is in the air.";
 // Same rules as holidays_for() in pipeline/features.py: New Year, Easter, Memorial Day, July 4,
 // Labor Day, Thanksgiving, Christmas, for the travel year and its neighbours.
 function easter(y) {
@@ -205,13 +206,13 @@ async function findLegs({ carrier, num }) {
 
 async function run() {
   $("error").hidden = true;
+  $("result").hidden = true;
   const parsed = parseFlight($("flight").value);
   if (!parsed) return showError("Enter a flight like “DL 1234” (2-character airline code + number).");
   const date = $("date").value;
   const btn = $("search").querySelector("button");
   const isCurrent = newView();
   btn.disabled = true; btn.textContent = "Checking…";
-  $("result").hidden = true;
   try {
     const [found, live] = await Promise.all([findLegs(parsed), lookupLive(parsed, date)]);
     if (!isCurrent()) return;
@@ -482,6 +483,9 @@ async function showLeg(parsed, operator, leg, date, notOnDate) {
   renderDrivers(res, row);
   renderWeather(leg, oWx, dWx);
   renderMap(leg);
+  // The live-position note sits between the map and the verdict, so put its line in place now:
+  // an answer that arrives a second later then grows the card instead of pushing the percentage down.
+  if (!$("map").hidden && nearToday(date)) { $("live-note").textContent = LIVE_WAITING; $("live-note").hidden = false; }
   startLive(parsed, operator, leg, date);
   showFaa(leg, date);
   showInbound(leg, date);
@@ -831,8 +835,8 @@ async function pollLive() {
   }
   if (++liveMisses >= 12) { clearInterval(liveTimer); liveTimer = null; }
   const note = $("live-note");
-  if (liveMisses >= 99) return; // tracking feed unavailable: stay quiet
-  if (!livePlane) { note.textContent = "Live position shows here once the flight is in the air."; note.hidden = false; }
+  if (liveMisses >= 99) { note.hidden = true; return; } // tracking feed unavailable: stay quiet
+  if (!livePlane) { note.textContent = LIVE_WAITING; note.hidden = false; }
 }
 
 
