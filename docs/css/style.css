@@ -122,7 +122,7 @@ footer { margin-top: 64px; border-top: 1px solid var(--border); padding-top: 16p
 .route-check[hidden], .hint[hidden] { display: none; }
 
 .alerts[hidden], .alerts-more[hidden] { display: none; }
-.alerts { padding: 0; }
+.card.alerts { padding: 0; }
 .alerts-head { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; padding: 14px 20px; cursor: pointer; list-style: none; }
 .alerts-head::-webkit-details-marker { display: none; }
 .alerts-head::before { content: "▸"; flex: 0 0 auto; font-family: var(--mono); font-size: 12px; color: var(--accent); transition: transform .15s; }
@@ -171,6 +171,10 @@ footer { margin-top: 64px; border-top: 1px solid var(--border); padding-top: 16p
   .alerts-head { padding: 12px 16px; }
   .alerts-body { padding: 0 16px 16px; }
   .alerts-list li { grid-template-columns: 1fr; }
+  .match { grid-template-columns: 1fr auto; gap: 2px 12px; align-items: baseline; }
+  .match .fn { grid-area: 1 / 1; }
+  .match .pr { grid-area: 1 / 2; }
+  .match .meta { grid-area: 2 / 1 / 3 / 3; }
 }
 
 /* UI baseline: keyboard focus, reduced motion, text wrapping */
