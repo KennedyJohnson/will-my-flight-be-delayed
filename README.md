@@ -40,3 +40,23 @@ cd pipeline && export WX_SRC=weather_fc && python scorecard.py && python train.p
 ```
 
 Data: BTS, Open-Meteo (CC BY 4.0), OurAirports, FAA registry. Code: MIT.
+
+## Methods and sources
+
+- **Model:** LightGBM gradient-boosted trees — Ke et al., *LightGBM: A Highly Efficient Gradient Boosting Decision Tree*, NeurIPS 2017 ([paper](https://papers.nips.cc/paper_files/paper/2017/hash/6449f44a102fde848669bdd9eb6b76fa-Abstract.html)).
+- **Feature selection:** SHAP — Lundberg & Lee, *A Unified Approach to Interpreting Model Predictions*, NeurIPS 2017 ([arXiv:1705.07874](https://arxiv.org/abs/1705.07874)), via `shap.TreeExplainer` in [pipeline/train.py](pipeline/train.py).
+- **Calibration:** the map is fitted by weighted pool-adjacent-violators on holdout predictions ([pipeline/calibration.py](pipeline/calibration.py)) — isotonic regression, the PAVA algorithm from Barlow, Bartholomew, Bremner & Brunk, *Statistical Inference under Order Restrictions* (1972). It is hand-written there, not scikit-learn's `IsotonicRegression`.
+- **Libraries:** pandas, LightGBM, shap, scikit-learn, matplotlib for training; plain JavaScript and Leaflet in the browser.
+
+**Similar tools:** [FlightAware](https://www.flightaware.com/live/airport/delays) and [FlightStats](https://www.flightstats.com/v2/) airport delay statistics, and [Flighty](https://flighty.com/) for live status and alerts. Those report how flights are running now or how an airport has been doing; this predicts one flight number's chance of being late, from a model that runs in the browser.
+
+## Data sources
+
+| Source | Used for |
+|---|---|
+| [BTS Reporting Carrier On-Time Performance](https://www.transtats.bts.gov/Tables.asp?QO_VQ=EFD) | Every domestic flight: delays, cancellations, diversions, schedules and aircraft |
+| [Open-Meteo Historical Forecast API](https://open-meteo.com/) ([CC BY 4.0](https://open-meteo.com/en/license)) | Hourly weather at both airports, as forecast at the time |
+| [FAA Releasable Aircraft Database](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download) | Aircraft type, age and size |
+| [OurAirports](https://ourairports.com/data/) (public domain) | Airport coordinates (for weather), names, cities and regions |
+
+Code: MIT.
