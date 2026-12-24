@@ -213,7 +213,7 @@ async function run() {
   const parsed = parseFlight($("flight").value);
   if (!parsed) return showError("Enter a flight like “DL 1234” (2-character airline code + number).");
   const date = $("date").value;
-  if (!validDate(date)) return showError("Enter a valid travel date.");
+  if (!validDate(date)) { newView(); return showError("Enter a valid travel date."); }
   const btn = $("search").querySelector("button");
   const isCurrent = newView();
   btn.disabled = true; btn.textContent = "Checking…";
@@ -272,7 +272,7 @@ async function runRoute() {
   if (!to.size) return showError(`Couldn't find an airport matching “${$("to").value}”.`);
   const brand = $("airline").value;
   const date = $("route-date").value;
-  if (!validDate(date)) return showError("Enter a valid travel date.");
+  if (!validDate(date)) { newView(); return showError("Enter a valid travel date."); }
   $("date").value = date;
   const dow = dowOf(date);
   const codes = brand ? withPartners(brand) : Object.keys(carriers);
