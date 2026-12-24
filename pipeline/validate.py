@@ -5,6 +5,7 @@ old-format export replaces the one the site is serving. Every message names the 
 
     python pipeline/validate.py [docs/data]     # check a committed export (CI runs this)
 """
+import csv
 import json
 import math
 import sys
@@ -78,7 +79,8 @@ def check_bts_zip(z: Path) -> str:
         names = [n for n in zf.namelist() if n.endswith(".csv")]
         require(len(names) == 1, f"{z}: expected one CSV member, found {names or 'none'} (BTS repackaged the zip)")
         with zf.open(names[0]) as f:
-            header = f.readline().decode("utf-8-sig").strip().split(",")
+            line = f.readline().decode("utf-8-sig")
+        header = next(csv.reader([line]))
     missing = [c for c in BTS_REQUIRED if c not in header]
     require(not missing, f"{z}: missing column(s) {missing}; BTS renamed fields in the On-Time Performance zip")
     return names[0]

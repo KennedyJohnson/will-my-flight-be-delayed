@@ -176,6 +176,7 @@ function isoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function parseDate(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+const validDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && isoDate(parseDate(s)) === s;
 const dowOf = (s) => (parseDate(s).getDay() + 6) % 7; // 0 = Monday, like the schedules' dows bits
 function addDays(s, n) { const d = parseDate(s); d.setDate(d.getDate() + n); return isoDate(d); }
 // The FAA feed and live positions are "right now" only, so they show for yesterday, today or tomorrow
@@ -212,6 +213,7 @@ async function run() {
   const parsed = parseFlight($("flight").value);
   if (!parsed) return showError("Enter a flight like “DL 1234” (2-character airline code + number).");
   const date = $("date").value;
+  if (!validDate(date)) return showError("Enter a valid travel date.");
   const btn = $("search").querySelector("button");
   const isCurrent = newView();
   btn.disabled = true; btn.textContent = "Checking…";
@@ -251,9 +253,11 @@ async function run() {
 // Resolve "MSP", "MSP · Minneapolis, MN" or "Chicago" to a set of airport codes
 function resolveAirports(text) {
   const t = text.trim().toUpperCase();
+  if (!t) return new Set();
   const code = t.match(/^([A-Z]{3})\b/);
   if (code && airports[code[1]]) return new Set([code[1]]);
   const q = t.split("·").pop().split(",")[0].trim();
+  if (!q) return new Set();
   return new Set(Object.entries(airports).filter(([, a]) => (a.city ?? "").toUpperCase() === q || (a.name ?? "").toUpperCase().includes(q))
     .map(([c]) => c));
 }
@@ -268,6 +272,7 @@ async function runRoute() {
   if (!to.size) return showError(`Couldn't find an airport matching “${$("to").value}”.`);
   const brand = $("airline").value;
   const date = $("route-date").value;
+  if (!validDate(date)) return showError("Enter a valid travel date.");
   $("date").value = date;
   const dow = dowOf(date);
   const codes = brand ? withPartners(brand) : Object.keys(carriers);
@@ -876,7 +881,7 @@ const POS_API = "https://flight-position.vercel.app/api/position";
 const POS_URL = (location.hostname === "localhost" && new URLSearchParams(location.search).get("live")) || POS_API;
 const ICAO = { AA: "AAL", DL: "DAL", UA: "UAL", WN: "SWA", AS: "ASA", B6: "JBU", NK: "NKS", F9: "FFT", G4: "AAY", HA: "HAL",
   SY: "SCX", YX: "RPA", OO: "SKW", MQ: "ENY", "9E": "EDV", OH: "JIA", YV: "ASH", QX: "QXE", CP: "CPZ", ZW: "AWI",
-  G7: "GJS", PT: "PDT", EV: "ASQ", MX: "MXY", XP: "VXP", "3M": "SIL" };
+  G7: "GJS", PT: "PDT", EV: "ASQ", MX: "MXY", XP: "VXP", "3M": "SIL", C5: "UCA" };
 // POS_URL may already carry a query string (the local ?live= override)
 const posUrl = (query) => `${POS_URL}${POS_URL.includes("?") ? "&" : "?"}${query}`;
 let routePts = [], decoPlane, livePlane, liveTrail, liveTimer, liveMisses = 0, liveCtx;

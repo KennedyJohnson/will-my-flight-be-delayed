@@ -115,6 +115,16 @@ def test_bts_renamed_column_fails():
         expect(validate.check_bts_zip, "ArrDel15", z)
 
 
+def test_bts_quoted_header_passes():
+    # BTS PREZIP files quote every header field; the plain split(",") missed all required columns.
+    with tempfile.TemporaryDirectory() as tmp:
+        z = Path(tmp) / "2026_1.zip"
+        header = ",".join(f'"{c}"' for c in validate.BTS_REQUIRED)
+        with zipfile.ZipFile(z, "w") as zf:
+            zf.writestr("2026_1.csv", header + "\n")
+        assert validate.check_bts_zip(z) == "2026_1.csv"
+
+
 def test_flights_frame_missing_column_fails():
     df = pd.DataFrame({c: [1] for c in validate.FLIGHT_REQUIRED if c != "carrier"})
     expect(validate.check_flights, "carrier", df)
