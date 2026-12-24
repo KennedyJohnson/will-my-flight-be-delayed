@@ -83,6 +83,18 @@ def test_non_monotone_calibration_fails():
         expect(validate.check_export, "not monotone", out)
 
 
+def test_duplicate_calibration_knots_fail():
+    with tempfile.TemporaryDirectory() as tmp:
+        out = copy_export(Path(tmp))
+        metrics = json.loads((out / "metrics.json").read_text())
+        metrics["calibration_map"] = [[0.2, 0.2], [0.2, 0.3], [0.8, 0.8]]
+        (out / "metrics.json").write_text(json.dumps(metrics))
+        model = json.loads((out / "model.json").read_text())
+        model["calibration"] = metrics["calibration_map"]
+        (out / "model.json").write_text(json.dumps(model))
+        expect(validate.check_export, "duplicate", out)
+
+
 def test_schedule_entry_missing_a_key_fails():
     with tempfile.TemporaryDirectory() as tmp:
         out = copy_export(Path(tmp))
