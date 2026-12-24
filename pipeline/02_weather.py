@@ -32,7 +32,7 @@ flights = pd.read_parquet(RAW / "flights.parquet", columns=["date", "origin", "d
 start, end = flights["date"].min().date(), flights["date"].max().date()
 codes = set(flights["origin"].astype(str)) | set(flights["dest"].astype(str))
 
-ap = pd.read_csv(RAW / "airports.csv", usecols=["iata_code", "latitude_deg", "longitude_deg", "type"])
+ap = pd.read_csv(RAW / "airports.csv", usecols=["iata_code", "name", "municipality", "iso_region", "latitude_deg", "longitude_deg", "type"])
 validate.check_airports(ap)
 ap = ap[ap["iata_code"].isin(codes)].sort_values("type").drop_duplicates("iata_code").set_index("iata_code")
 print(len(codes), "airports;", len(codes - set(ap.index)), "missing coords")
