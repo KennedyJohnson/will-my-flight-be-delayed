@@ -141,6 +141,10 @@ def check_model(data: Path) -> int:
         knots = [a for a, _ in cal]
         vals = [v for _, v in cal]
         require(knots == sorted(knots) and vals == sorted(vals), f"{where}: calibration map is not monotone")
+        require(all(b > a for a, b in zip(knots, knots[1:])),
+                f"{where}: calibration map has duplicate input knots")
+        for v in knots:
+            _rate(v, f"{where}: calibration input probability")
         for v in vals:
             _rate(v, f"{where}: calibration value")
     # Predict through the site's evaluator on neutral rows: probabilities must be finite and in [0,1].

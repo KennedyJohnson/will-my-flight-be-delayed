@@ -58,6 +58,39 @@ def test_well_calibrated_data_is_left_alone():
     assert all(abs(v - a) <= C.MAX_SHIFT + 1e-6 for a, v in table)
 
 
+def test_smooth_calibration_handles_asymmetric_distortion():
+    """Beta calibration fits both slopes; Platt scaling cannot correct an asymmetric shift."""
+    local = np.random.default_rng(7)
+    p = sigmoid(local.normal(-1.3, 0.9, 250_000))
+    true = sigmoid(1.5 * np.log(p) - 0.4 * np.log(1 - p) + 0.7)
+    y = (local.random(len(p)) < true).astype(float)
+    table = C.fit(y, p)
+    q = C.apply(table, p)
+    assert brier(y, q) < brier(y, p) - 0.0005, (brier(y, p), brier(y, q))
+    assert abs(roc_auc_score(y, q) - roc_auc_score(y, p)) < 1e-4
+    assert abs(np.mean(q) - np.mean(y)) < 0.005, (np.mean(q), np.mean(y))
+    knots = [a for a, _ in table]
+    vals = [v for _, v in table]
+    assert knots == sorted(knots) and vals == sorted(vals)
+    assert all(abs(v - a) <= C.MAX_SHIFT + 1e-6 for a, v in table)
+
+
+def test_non_smooth_distortion_keeps_isotonic_gain():
+    """A dip/step distortion that a sigmoid cannot fit falls back to isotonic and still improves."""
+    local = np.random.default_rng(11)
+    p = sigmoid(local.normal(-1.3, 0.9, 250_000))
+    true = sigmoid(1.2 * np.log(p / (1 - p)) + 0.4 + 0.3 * np.tanh(8 * (p - 0.35)))
+    y = (local.random(len(p)) < true).astype(float)
+    table = C.fit(y, p)
+    q = C.apply(table, p)
+    assert brier(y, q) < brier(y, p) - 0.002, (brier(y, p), brier(y, q))
+    assert abs(roc_auc_score(y, q) - roc_auc_score(y, p)) < 1e-3
+    knots = [a for a, _ in table]
+    vals = [v for _, v in table]
+    assert knots == sorted(knots) and vals == sorted(vals)
+    assert all(abs(v - a) <= C.MAX_SHIFT + 1e-6 for a, v in table)
+
+
 def test_small_holdout_is_identity():
     y, p = synthetic(n=1000)
     assert C.fit(y, p) == C.IDENTITY

@@ -104,6 +104,14 @@ results["selected_no_weather"] = metrics(y, p_nowx)
 cal_map = C.fit(y, p_va)
 results["selected_calibrated_in_sample"] = metrics(y, C.apply(cal_map, p_va))
 results["selected_no_weather_calibrated_in_sample"] = metrics(y, C.apply(cal_map, p_nowx))
+# Honest transfer check: fit a map on one validation month and score the other(s)
+months = va["date"].dt.strftime("%Y-%m").to_numpy()
+if np.unique(months).size > 1:
+    p_oof = np.empty(len(y))
+    for m in np.unique(months):
+        hold = months == m
+        p_oof[hold] = C.apply(C.fit(y[~hold], p_va[~hold]), p_va[hold])
+    results["selected_calibrated_holdout"] = metrics(y, p_oof)
 
 # Calibration table
 bins = pd.cut(p_va, np.linspace(0, 1, 11))
